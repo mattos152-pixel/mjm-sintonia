@@ -213,3 +213,17 @@ body{padding-bottom:calc(150px + env(safe-area-inset-bottom))}
 .ico.dl{font-size:17px}
 .ico.dl.on{color:#5fd39a}
 .ico.dl.busy{font-size:12px;font-weight:700;color:var(--acc)}
+
+/* v13: player menor (mínimo do YouTube: 200x200) e topo sólido */
+.top{background:var(--bg)}
+@media (min-width:900px){
+  .player:not(.full){width:256px;max-width:256px}
+  .player:not(.full).video .ytbox{width:232px;height:200px;min-height:200px}
+  .player:not(.full) .pinfo b{font-size:14px}
+  .player:not(.full) .pinfo span{font-size:12px}
+  main{padding-right:296px}
+}
+@media (max-width:899px){
+  .player:not(.full).video .ytbox{width:232px;height:200px;min-height:200px;aspect-ratio:auto;margin-left:auto;margin-right:auto}
+  body.vid{padding-bottom:calc(400px + env(safe-area-inset-bottom))}
+}
