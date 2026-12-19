@@ -117,6 +117,7 @@ function itemRow(i, list) {
     ? [i.date ? new Date(i.date).toLocaleDateString('pt-BR') : '', i.dur ? fmt(i.dur) : ''].filter(Boolean).join(' · ')
     : i.kind === 'preview' ? [i.sub, YT_KEY ? (i.full ? fmt(i.full) : '') : 'prévia 30s'].filter(Boolean).join(' · ')
     : i.kind === 'sc' ? [i.sub, 'SoundCloud'].join(' · ')
+    : i.kind === 'ytv' ? [i.sub, 'YouTube'].join(' · ')
     : [i.sub, i.dur ? fmt(i.dur) : ''].filter(Boolean).join(' · ');
   return `<li class="item${now}">
     ${list !== 'queue' && list !== 'favs' && i.rank ? `<span class="rank">${i.rank}</span>` : ''}
@@ -218,13 +219,13 @@ async function renderShow(pid) {
 
 // ---------- Busca ----------
 let sq = '', sfilter = 'tudo';
-const FILTERS = [['tudo', 'Tudo'], ['musicas', 'Músicas'], ['artistas', 'Artistas'], ['podcasts', 'Podcasts']];
+const FILTERS = [['tudo', 'Tudo'], ['youtube', 'YouTube'], ['musicas', 'Músicas'], ['artistas', 'Artistas'], ['podcasts', 'Podcasts']];
 const Search = {
   deezer: q => jsonp(`${DEEZER}/search?q=${encodeURIComponent(q)}&limit=25`).then(r => (r.data || []).filter(t => t.preview).map((t, n) => ({ ...dzTrack(t, n), rank: null }))),
   artists: q => jsonp(`${DEEZER}/search/artist?q=${encodeURIComponent(q)}&limit=12`).then(r => (r.data || []).map(a => ({ aid: a.id, name: a.name, art: a.picture_medium, fans: a.nb_fan }))),
   artistTop: id => jsonp(`${DEEZER}/artist/${id}/top?limit=25`).then(r => (r.data || []).filter(t => t.preview).map((t, n) => ({ ...dzTrack(t, n), rank: null })))
 };
-const srcTag = i => i.kind === 'sc' ? 'SoundCloud' : i.kind === 'preview' ? (YT_KEY ? 'YouTube' : 'prévia') : i.kind === 'music' ? 'Audius' : '';
+const srcTag = i => i.kind === 'ytv' ? 'YouTube' : i.kind === 'sc' ? 'SoundCloud' : i.kind === 'preview' ? (YT_KEY ? 'YouTube' : 'prévia') : i.kind === 'music' ? 'Audius' : '';
 function renderBusca() {
   const recent = load('recent', []);
   view.innerHTML = `
@@ -244,7 +245,9 @@ async function doSearch(q) {
   const box = $('#sres'); if (!box) return;
   const f = sfilter, want = k => f === 'tudo' || f === k;
   box.innerHTML = '<p class="empty">Buscando…</p>';
-  const [songs, indie, artists, pods] = await Promise.all([
+  let ytErr = null;
+  const [yts, songs, indie, artists, pods] = await Promise.all([
+    YT_KEY && want('youtube') ? YTD.search(q).catch(e => { ytErr = e; return { videos: [], playlists: [] }; }) : { videos: [], playlists: [] },
     want('musicas') ? Search.deezer(q).catch(() => []) : [],
     want('musicas') ? Audius.search(q).catch(() => []) : [],
     want('artistas') ? Search.artists(q).catch(() => []) : [],
@@ -258,11 +261,14 @@ async function doSearch(q) {
   if (best && f === 'tudo') h += `<h2>Melhor resultado</h2>
     <div class="best"><img src="${esc(best.art)}" alt=""><div class="t" data-play="${esc(best.id)}" data-list="search"><b>${esc(best.title)}</b><span>Música · ${esc(best.sub)}</span>${srcTag(best) ? `<em>${YT_KEY && best.kind === 'preview' ? 'Completa · YouTube' : esc(srcTag(best))}</em>` : ''}</div>
     <button class="big" data-play="${esc(best.id)}" data-list="search" aria-label="Tocar ${esc(best.title)}">▶</button></div>`;
+  if (yts.playlists.length) h += `<h2>Playlists do YouTube</h2><div class="row">${yts.playlists.map(ytPlTile).join('')}</div>`;
+  if (yts.videos.length) { remember(yts.videos); lists.ytv = yts.videos.map(i => i.id); h += `<div class="hrow"><h2>Vídeos do YouTube</h2><button class="lnk" data-playall="ytv">Tocar tudo</button></div><ul class="list">${yts.videos.slice(0, f === 'tudo' ? 6 : 25).map(i => itemRow(i, 'ytv')).join('')}</ul>`; }
+  if (ytErr) h += `<p class="muted">YouTube: ${esc(ytErr.message)}.</p>`;
   if (artists.length) h += `<h2>Artistas</h2><div class="row">${artists.slice(0, f === 'tudo' ? 6 : 12).map(a => `<button class="artist" data-artist="${a.aid}" data-name="${esc(a.name)}"><img src="${esc(a.art)}" alt="" loading="lazy"><b>${esc(a.name)}</b></button>`).join('')}</div>`;
   if (all.length) h += `<h2>Músicas</h2><ul class="list">${all.slice(f === 'tudo' ? 1 : 0, f === 'tudo' ? 9 : 40).map(i => itemRow(i, 'search')).join('')}</ul>`;
   if (pods.length) h += `<h2>Podcasts</h2><div class="row">${pods.slice(0, 12).map(showTile).join('')}</div>`;
   h += `<h2>Ouvir “${esc(q)}” em outros apps</h2><div class="links">${extLinks(q).map(([n, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${n} ↗</a>`).join('')}</div>`;
-  box.innerHTML = (best || artists.length || pods.length) ? h : '<p class="empty">Nada encontrado. Tente outro nome.</p>' + h;
+  box.innerHTML = (best || artists.length || pods.length || yts.videos.length || yts.playlists.length) ? h : '<p class="empty">Nada encontrado. Tente outro nome.</p>' + h;
 }
 async function scSearch(q) {
   const box = $('#sres'); if (!box) return;
@@ -357,6 +363,57 @@ const loadYT = () => ytReady ||= new Promise(res => {
   window.onYouTubeIframeAPIReady = res;
   const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api'; document.head.appendChild(s);
 });
+// Busca no YouTube: vídeos e playlists numa só chamada (gasta 1 das ~100 buscas grátis do dia).
+// Resultados ficam guardados 24 h no aparelho para economizar.
+const unent = t => { const x = document.createElement('textarea'); x.innerHTML = t || ''; return x.value; };
+const ytThumb = sn => sn?.thumbnails?.high?.url || sn?.thumbnails?.medium?.url || sn?.thumbnails?.default?.url || '';
+const ytVideo = (vid, sn) => ({ id: 'yt:' + vid, kind: 'ytv', vid, title: unent(sn.title), sub: unent(sn.videoOwnerChannelTitle || sn.channelTitle || 'YouTube'), art: ytThumb(sn), link: 'https://www.youtube.com/watch?v=' + vid });
+const YTAPI = 'https://www.googleapis.com/youtube/v3';
+async function ytGet(url) {
+  const r = await fetch(url);
+  if (r.status === 403) throw new Error('limite diário do YouTube atingido, volta amanhã');
+  if (!r.ok) throw new Error('YouTube indisponível');
+  return r.json();
+}
+const YTD = {
+  async search(q) {
+    const key = 'yts:' + q.toLowerCase(), c = load(key, null);
+    if (c && Date.now() - c.t < 864e5) return c.r;
+    const j = await ytGet(`${YTAPI}/search?part=snippet&type=video,playlist&maxResults=25&regionCode=BR&relevanceLanguage=pt&q=${encodeURIComponent(q)}&key=${YT_KEY}`);
+    const r = { videos: [], playlists: [] };
+    for (const it of j.items || []) {
+      if (it.id.videoId) r.videos.push(ytVideo(it.id.videoId, it.snippet));
+      else if (it.id.playlistId) r.playlists.push({ plid: it.id.playlistId, title: unent(it.snippet.title), sub: unent(it.snippet.channelTitle), art: ytThumb(it.snippet) });
+    }
+    save(key, { t: Date.now(), r });
+    return r;
+  },
+  async playlist(plid) {
+    const key = 'ytp:' + plid, c = load(key, null);
+    if (c && Date.now() - c.t < 864e5) return c.r;
+    let items = [], page = '';
+    for (let n = 0; n < 4; n++) {          // até 200 vídeos; cada página custa 1 unidade só
+      const j = await ytGet(`${YTAPI}/playlistItems?part=snippet&maxResults=50&playlistId=${plid}${page ? '&pageToken=' + page : ''}&key=${YT_KEY}`);
+      items = items.concat((j.items || []).filter(it => it.snippet?.resourceId?.videoId && !/^(Private|Deleted) video$/.test(it.snippet.title)).map(it => ytVideo(it.snippet.resourceId.videoId, it.snippet)));
+      if (!(page = j.nextPageToken)) break;
+    }
+    save(key, { t: Date.now(), r: items });
+    return items;
+  }
+};
+const ytPlTile = p => `<button class="card" data-ytpl="${esc(p.plid)}" data-name="${esc(p.title)}"><span class="cover wide"><img src="${esc(p.art)}" alt="" loading="lazy"><i class="pl-badge">Playlist</i></span><b>${esc(p.title)}</b><span>${esc(p.sub)}</span></button>`;
+async function renderYtPlaylist(plid, name) {
+  loading();
+  try {
+    const r = await YTD.playlist(plid);
+    view.innerHTML = `<button class="lnk back" data-tab="busca">‹ Voltar</button>
+      <div class="plhead"><img src="${esc(r[0]?.art || 'icon.svg')}" alt=""><div><h2>${esc(name)}</h2><span class="muted">Playlist do YouTube · ${r.length} vídeos</span></div></div>
+      <div class="links">${r.length ? '<button class="pall" data-playall="ytpl">▶ Tocar</button><button class="chipb" data-shuffle="ytpl">⤮ Aleatório</button><button class="chipb" data-ytsave>Salvar nas minhas playlists</button>' : ''}</div>
+      ${listHTML('ytpl', r)}`;
+    view.dataset.ytname = name;
+  } catch (e) { view.innerHTML = fail(e); }
+}
+
 async function ytFind(i) {
   const map = load('ytmap', {});
   if (map[i.id]) return map[i.id];
@@ -455,6 +512,7 @@ async function playCurrent(autoplay = true) {
   showPlayer(i);
   document.querySelectorAll('.item').forEach(li => li.classList.toggle('now', li.querySelector('[data-play]')?.dataset.play === i.id));
   if (i.kind === 'sc') { if (!autoplay) return; stopAll(); return scPlay(i); }
+  if (i.kind === 'ytv') { if (!autoplay) return; stopAll(); $('#pSub').textContent = `${i.sub} · YouTube`; return ytPlay(i.vid); }
   if (i.kind === 'preview' && YT_KEY && !autoplay) return;  // ao abrir o app, espera o play
   if (i.kind === 'preview' && YT_KEY) {
     stopAll();
@@ -548,7 +606,7 @@ function toggleFav(i) {
 
 // ---------- Eventos ----------
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-play],[data-fav],[data-add],[data-addq],[data-addpl],[data-pl],[data-plnew],[data-plrm],[data-plrename],[data-pldel],[data-shuffle],[data-sheetclose],[data-show],[data-filter],[data-recent],[data-artist],[data-playall],[data-chart],[data-genre],[data-topic],[data-follow],[data-clear],[data-tab]');
+  const t = e.target.closest('[data-play],[data-fav],[data-add],[data-ytpl],[data-ytsave],[data-addq],[data-addpl],[data-pl],[data-plnew],[data-plrm],[data-plrename],[data-pldel],[data-shuffle],[data-sheetclose],[data-show],[data-filter],[data-recent],[data-artist],[data-playall],[data-chart],[data-genre],[data-topic],[data-follow],[data-clear],[data-tab]');
   if (!t) return;
   const d = t.dataset;
   if (d.play) {
@@ -557,6 +615,11 @@ document.addEventListener('click', e => {
   } else if (d.fav) {
     toggleFav(cache[d.fav]); t.classList.toggle('on'); t.textContent = isFav(d.fav) ? '♥' : '♡';
     if (cur()?.id === d.fav) showPlayer(cur());
+  } else if (d.ytpl) {
+    renderYtPlaylist(d.ytpl, d.name); scrollTo(0, 0);
+  } else if (d.ytsave !== undefined) {
+    const items = (lists.ytpl || []).map(id => cache[id]).filter(Boolean);
+    const p = newPl(view.dataset.ytname || 'Playlist do YouTube'); p.items = items; savePls(); toast(`Salva: ${p.name}`);
   } else if (d.add) {
     if (cache[d.add]) addSheet(cache[d.add]);
   } else if (d.addq !== undefined) {
