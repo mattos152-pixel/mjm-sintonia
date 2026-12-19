@@ -69,7 +69,7 @@ const dzTrack = (t, n) => ({
 });
 // "Top Brasil" (todos os gêneros) tem id fixo; os demais gêneros são achados por busca de playlist editorial.
 const CHARTS = [
-  { name: 'Top Brasil', id: 1111141961, q: 'Top Brasil' },
+  { name: 'Top Brasil', id: 1111141961, q: 'Top Brasil', spotify: 'https://open.spotify.com/playlist/37i9dQZEVXbMXbN3EUUhlg' },
   { name: 'Funk', q: 'Top Funk' }, { name: 'Sertanejo', q: 'Top Sertanejo' }, { name: 'Pagode', q: 'Pagode Hits' },
   { name: 'Rap e Trap', q: 'Rap Brasil' }, { name: 'Pop', q: 'Pop Brasil' }, { name: 'Gospel', q: 'Top Gospel' },
   { name: 'Piseiro e Forró', q: 'Piseiro' }, { name: 'MPB', q: 'MPB' }, { name: 'Rock', q: 'Rock Brasil' },
@@ -143,6 +143,7 @@ async function renderInicio() {
     <div class="hrow"><h2>Mais tocadas no Brasil</h2><button class="pall" data-playall="top">▶ Tocar tudo</button></div>
     <div class="chips">${CHARTS.map((x, n) => `<button data-chart="${n}" class="${n === chart ? 'on' : ''}">${esc(x.name)}</button>`).join('')}</div>
     <p class="muted">${chart === 0 ? 'Todos os gêneros. ' : ''}${YT_KEY ? 'Músicas completas pelo YouTube, com o clipe no player.' : 'Toque para ouvir uma prévia de 30s. Use ↗ no player para ouvir a música completa no Spotify.'}</p>
+    <div class="links"><a href="${esc(c.spotify || 'https://open.spotify.com/search/' + encodeURIComponent(c.q) + '/playlists')}" target="_blank" rel="noopener">Ouvir no Spotify com a tela bloqueada ↗</a></div>
     <div id="top"><p class="empty">Carregando ${esc(c.name)}…</p></div>
     <div class="hrow"><h2>Independentes em alta · completas</h2><button class="pall" data-playall="trend">▶ Tocar tudo</button></div>
     <div class="chips">${GENRES.map(g => `<button data-genre="${esc(g)}" class="${g === genre ? 'on' : ''}">${g || 'Tudo'}</button>`).join('')}</div>
