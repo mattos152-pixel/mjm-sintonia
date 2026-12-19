@@ -167,3 +167,10 @@ body{padding-bottom:calc(150px + env(safe-area-inset-bottom))}
 #toast.show{opacity:1}
 .player:not(.full) #pAdd{display:none}
 .player.full #pAdd{position:absolute;top:calc(10px + env(safe-area-inset-top));right:58px}
+
+/* v7: SoundCloud */
+.scbox{display:none;margin-top:10px;border-radius:12px;overflow:hidden;height:166px}
+.scbox iframe{width:100%;height:166px;border:0;display:block}
+.player.sc .scbox{display:block}
+.player.full .scbox{max-width:640px;width:100%;align-self:center}
+.player.full.sc .ptop img{width:min(60vw,260px);height:min(60vw,260px)}

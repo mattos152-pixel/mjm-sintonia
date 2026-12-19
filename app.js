@@ -53,14 +53,14 @@ const Pods = {
 };
 // Deezer: paradas do Brasil. Usa JSONP porque a API do Deezer não libera acesso direto do navegador.
 // As faixas vêm como prévia de 30 s; a música completa abre no Spotify/YouTube/Deezer.
-function jsonp(url) {
+function jsonp(url, plain) {
   return new Promise((res, rej) => {
     const cb = 'dz' + Math.random().toString(36).slice(2), s = document.createElement('script');
     const clean = () => { clearTimeout(t); delete window[cb]; s.remove(); };
     const t = setTimeout(() => { clean(); rej(new Error('tempo esgotado')); }, 12000);
     window[cb] = d => { clean(); d && d.error ? rej(new Error(d.error.message || 'Deezer')) : res(d); };
     s.onerror = () => { clean(); rej(new Error('Deezer indisponível')); };
-    s.src = url + (url.includes('?') ? '&' : '?') + 'output=jsonp&callback=' + cb;
+    s.src = url + (url.includes('?') ? '&' : '?') + (plain ? '' : 'output=jsonp&') + 'callback=' + cb;
     document.head.appendChild(s);
   });
 }
@@ -116,6 +116,7 @@ function itemRow(i, list) {
   const meta = i.kind === 'episode'
     ? [i.date ? new Date(i.date).toLocaleDateString('pt-BR') : '', i.dur ? fmt(i.dur) : ''].filter(Boolean).join(' · ')
     : i.kind === 'preview' ? [i.sub, YT_KEY ? (i.full ? fmt(i.full) : '') : 'prévia 30s'].filter(Boolean).join(' · ')
+    : i.kind === 'sc' ? [i.sub, 'SoundCloud'].join(' · ')
     : [i.sub, i.dur ? fmt(i.dur) : ''].filter(Boolean).join(' · ');
   return `<li class="item${now}">
     ${list !== 'queue' && list !== 'favs' && i.rank ? `<span class="rank">${i.rank}</span>` : ''}
@@ -223,20 +224,21 @@ const Search = {
   artists: q => jsonp(`${DEEZER}/search/artist?q=${encodeURIComponent(q)}&limit=12`).then(r => (r.data || []).map(a => ({ aid: a.id, name: a.name, art: a.picture_medium, fans: a.nb_fan }))),
   artistTop: id => jsonp(`${DEEZER}/artist/${id}/top?limit=25`).then(r => (r.data || []).filter(t => t.preview).map((t, n) => ({ ...dzTrack(t, n), rank: null })))
 };
-const srcTag = i => i.kind === 'preview' ? (YT_KEY ? 'YouTube' : 'prévia') : i.kind === 'music' ? 'Audius' : '';
+const srcTag = i => i.kind === 'sc' ? 'SoundCloud' : i.kind === 'preview' ? (YT_KEY ? 'YouTube' : 'prévia') : i.kind === 'music' ? 'Audius' : '';
 function renderBusca() {
   const recent = load('recent', []);
   view.innerHTML = `
     <form id="sForm" class="sbar" role="search">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg>
-      <input id="sq" type="search" enterkeyhint="search" placeholder="Músicas, artistas ou podcasts" aria-label="Buscar" value="${esc(sq)}" autocomplete="off">
+      <input id="sq" type="search" enterkeyhint="search" placeholder="Busque ou cole um link do SoundCloud" aria-label="Buscar" value="${esc(sq)}" autocomplete="off">
     </form>
     <div class="chips">${FILTERS.map(([k, n]) => `<button data-filter="${k}" class="${k === sfilter ? 'on' : ''}">${n}</button>`).join('')}</div>
-    <div id="sres">${sq ? '' : recent.length ? `<h2>Buscas recentes</h2><div class="chips wrap">${recent.map(r => `<button data-recent="${esc(r)}">${esc(r)}</button>`).join('')}</div>` : '<p class="empty">Busque qualquer música do Brasil e do mundo. Os sucessos tocam completos pelo YouTube.</p>'}</div>`;
+    <div id="sres">${sq ? '' : recent.length ? `<h2>Buscas recentes</h2><div class="chips wrap">${recent.map(r => `<button data-recent="${esc(r)}">${esc(r)}</button>`).join('')}</div>` : '<p class="empty">Busque qualquer música do Brasil e do mundo. Os sucessos tocam completos pelo YouTube.<br><br>Dica: cole um link do SoundCloud (música, playlist ou DJ) para tocar completo aqui.</p>'}</div>`;
   $('#sForm').addEventListener('submit', e => { e.preventDefault(); const q = $('#sq').value.trim(); if (q) { $('#sq').blur(); doSearch(q); } });
   if (sq) doSearch(sq); else setTimeout(() => $('#sq')?.focus(), 50);
 }
 async function doSearch(q) {
+  if (SC_RE.test(q.trim())) return scSearch(q.trim());
   sq = q;
   const rec = [q, ...load('recent', []).filter(r => r.toLowerCase() !== q.toLowerCase())].slice(0, 8); save('recent', rec);
   const box = $('#sres'); if (!box) return;
@@ -261,6 +263,21 @@ async function doSearch(q) {
   if (pods.length) h += `<h2>Podcasts</h2><div class="row">${pods.slice(0, 12).map(showTile).join('')}</div>`;
   h += `<h2>Ouvir “${esc(q)}” em outros apps</h2><div class="links">${extLinks(q).map(([n, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${n} ↗</a>`).join('')}</div>`;
   box.innerHTML = (best || artists.length || pods.length) ? h : '<p class="empty">Nada encontrado. Tente outro nome.</p>' + h;
+}
+async function scSearch(q) {
+  const box = $('#sres'); if (!box) return;
+  box.innerHTML = '<p class="empty">Abrindo link do SoundCloud…</p>';
+  try {
+    const i = await scResolve(q);
+    remember([i]); lists.search = [i.id];
+    const saved = load('scSaved', []);
+    if (!saved.some(x => x.id === i.id)) save('scSaved', [i, ...saved].slice(0, 30));
+    box.innerHTML = `<h2>SoundCloud</h2>
+      <div class="best"><img src="${esc(i.art)}" alt=""><div class="t" data-play="${esc(i.id)}" data-list="search"><b>${esc(i.title)}</b><span>${esc(i.sub)}</span><em>Completa · SoundCloud</em></div>
+      <button class="big" data-play="${esc(i.id)}" data-list="search" aria-label="Tocar ${esc(i.title)}">▶</button></div>
+      <p class="muted">Salvo em Biblioteca › SoundCloud. Use o + para pôr numa playlist.</p>
+      <ul class="list">${itemRow(i, 'search')}</ul>`;
+  } catch (e) { box.innerHTML = fail(e); }
 }
 async function renderArtist(id, name) {
   loading();
@@ -315,6 +332,7 @@ function renderBiblioteca() {
   view.innerHTML = `${queue.length ? `<div class="hrow"><h2>Tocando agora · fila</h2><a href="#" class="lnk" data-clear>Limpar</a></div><ul class="list">${(lists.queue = remember(queue).map(i => i.id), queue.slice(Math.max(0, idx), idx + 6).map(i => itemRow(i, 'queue')).join(''))}</ul>` : ''}<div class="hrow"><h2>Minhas playlists</h2><button class="lnk" data-plnew>+ Nova</button></div>
     ${pls.length ? `<div class="row">${pls.map(p => `<button class="card" data-pl="${esc(p.id)}"><span class="cover"><img src="${esc(plCover(p))}" alt="" loading="lazy"></span><b>${esc(p.name)}</b><span>${p.items.length} músicas</span></button>`).join('')}</div>` : '<p class="muted">Crie sua primeira playlist com o + ao lado de qualquer música.</p>'}
     <div class="hrow"><h2>Favoritos</h2>${favs.length ? '<button class="pall" data-playall="favs">▶ Tocar tudo</button>' : ''}</div>${listHTML('favs', favs)}
+    ${(() => { const sv = load('scSaved', []); return sv.length ? `<h2>SoundCloud</h2>${listHTML('scs', sv)}` : ''; })()}
     ${subs.length ? `<h2>Podcasts seguidos</h2><div class="row">${subs.map(showTile).join('')}</div>` : ''}`;
 }
 function renderFila() {
@@ -378,9 +396,49 @@ function ytErr() {                               // vídeo bloqueado para incorp
 function stopAll() {
   audio.pause();
   if (yt?.stopVideo) yt.stopVideo();
+  if (sc && eng === 'sc') sc.pause();
   clearInterval(ytTimer);
-  eng = 'audio'; player.classList.remove('video'); document.body.classList.remove('vid');
+  eng = 'audio'; player.classList.remove('video', 'sc'); document.body.classList.remove('vid');
 }
+
+// ---------- SoundCloud (cole um link: música, playlist ou perfil) ----------
+const SC_RE = /^(https?:\/\/)?((www|m|on)\.)?soundcloud\.com\/\S+/i;
+const scUrl = u => (/^https?:/i.test(u) ? u : 'https://' + u).replace('//m.soundcloud.com', '//soundcloud.com').split('?')[0];
+async function scResolve(raw) {
+  const url = scUrl(raw.trim());
+  const o = await jsonp(`https://soundcloud.com/oembed?format=js&url=${encodeURIComponent(url)}`, true);
+  if (!o || !o.title) throw new Error('link do SoundCloud não encontrado');
+  const [title, by] = o.title.split(/ by (?=[^]*$)/);
+  return { id: 'sc:' + url, kind: 'sc', title: title || o.title, sub: o.author_name || by || 'SoundCloud', art: o.thumbnail_url || '', src: url, link: url };
+}
+let scReady = null, sc = null, scFrame = null, scInfo = { pos: 0, dur: 0, playing: false };
+const loadSC = () => scReady ||= new Promise((res, rej) => {
+  const s = document.createElement('script'); s.src = 'https://w.soundcloud.com/player/api.js';
+  s.onload = res; s.onerror = () => rej(new Error('SoundCloud indisponível')); document.head.appendChild(s);
+});
+const scSrc = url => `https://w.soundcloud.com/player/?url=${encodeURIComponent(url)}&auto_play=true&visual=false&show_comments=false&hide_related=true&color=%23ff4f8b`;
+async function scPlay(i) {
+  await loadSC();
+  eng = 'sc'; player.classList.add('sc'); document.body.classList.add('vid');
+  scInfo = { pos: 0, dur: 0, playing: false };
+  if (!sc) {
+    scFrame = document.createElement('iframe');
+    scFrame.allow = 'autoplay'; scFrame.title = 'Player do SoundCloud';
+    scFrame.src = scSrc(i.src); $('#scBox').appendChild(scFrame);
+    sc = SC.Widget(scFrame);
+    const E = SC.Widget.Events;
+    sc.bind(E.READY, () => { if (eng === 'sc') sc.play(); });
+    sc.bind(E.PLAY, () => { if (eng !== 'sc') return; scInfo.playing = true; $('#play').textContent = '⏸'; sc.getDuration(d => scInfo.dur = d / 1000); });
+    sc.bind(E.PAUSE, () => { if (eng === 'sc') { scInfo.playing = false; $('#play').textContent = '▶'; } });
+    sc.bind(E.PLAY_PROGRESS, e => { if (eng !== 'sc') return; scInfo.pos = e.currentPosition / 1000; tick(scInfo.pos, scInfo.dur); });
+    sc.bind(E.FINISH, () => {               // numa playlist do SoundCloud, só passa adiante na última faixa
+      if (eng !== 'sc') return;
+      sc.getSounds(list => sc.getCurrentSoundIndex(k => { if (!list || k >= list.length - 1) go(1); }));
+    });
+    sc.bind(E.ERROR, () => { if (eng === 'sc') { $('#pSub').textContent = 'Não foi possível tocar no SoundCloud. Pulando…'; setTimeout(() => go(1), 1500); } });
+  } else sc.load(i.src, { auto_play: true, visual: false, show_comments: false, hide_related: true, color: '#ff4f8b' });
+}
+
 
 function playAudio(i, autoplay, note) {
   stopAll();
@@ -396,6 +454,7 @@ async function playCurrent(autoplay = true) {
   const i = cur(); if (!i) return;
   showPlayer(i);
   document.querySelectorAll('.item').forEach(li => li.classList.toggle('now', li.querySelector('[data-play]')?.dataset.play === i.id));
+  if (i.kind === 'sc') { if (!autoplay) return; stopAll(); return scPlay(i); }
   if (i.kind === 'preview' && YT_KEY && !autoplay) return;  // ao abrir o app, espera o play
   if (i.kind === 'preview' && YT_KEY) {
     stopAll();
@@ -453,17 +512,20 @@ $('#seek').addEventListener('input', () => seeking = true);
 $('#seek').addEventListener('change', e => {
   const f = e.target.value / 1000;
   if (eng === 'yt') { const d = yt.getDuration?.() || 0; if (d) yt.seekTo(f * d, true); }
+  else if (eng === 'sc') { if (scInfo.dur) sc.seekTo(f * scInfo.dur * 1000); }
   else { const d = audio.duration || 0; if (d) audio.currentTime = f * d; }
   seeking = false;
 });
 $('#play').onclick = () => {
   if (eng === 'yt') return yt.getPlayerState?.() === 1 ? yt.pauseVideo() : yt.playVideo();
+  if (eng === 'sc') return sc.toggle();
+  if (cur()?.kind === 'sc') return playCurrent();
   if (!audio.src && cur()) return playCurrent();
   audio.paused ? audio.play().catch(() => {}) : audio.pause();
 };
 $('#prev').onclick = () => {
-  const t = eng === 'yt' ? (yt.getCurrentTime?.() || 0) : audio.currentTime;
-  if (t > 5) eng === 'yt' ? yt.seekTo(0, true) : audio.currentTime = 0; else go(-1);
+  const t = eng === 'yt' ? (yt.getCurrentTime?.() || 0) : eng === 'sc' ? scInfo.pos : audio.currentTime;
+  if (t > 5) eng === 'yt' ? yt.seekTo(0, true) : eng === 'sc' ? sc.seekTo(0) : audio.currentTime = 0; else go(-1);
 };
 $('#next').onclick = () => go(1);
 $('#back').onclick = () => audio.currentTime = Math.max(0, audio.currentTime - 15);
