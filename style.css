@@ -208,3 +208,8 @@ body{padding-bottom:calc(150px + env(safe-area-inset-bottom))}
 .sug-t em{font-style:normal;font-size:12px;color:var(--mute)}
 #radio{font-size:20px}
 #radio.on{color:var(--acc)}
+
+/* v12: downloads de podcast */
+.ico.dl{font-size:17px}
+.ico.dl.on{color:#5fd39a}
+.ico.dl.busy{font-size:12px;font-weight:700;color:var(--acc)}

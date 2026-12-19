@@ -11,6 +11,43 @@ const fmt = s => { s = Math.floor(s || 0); const h = Math.floor(s/3600), m = Mat
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 
+// ---------- Downloads de podcast (IndexedDB, funciona sem internet) ----------
+const DL = {
+  db: null, ids: new Set(load('dlIds', [])), busy: {},
+  open() {
+    return this.db ||= new Promise((res, rej) => {
+      const r = indexedDB.open('mjm', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('eps', { keyPath: 'id' });
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    });
+  },
+  async tx(mode, fn) {
+    const db = await this.open();
+    return new Promise((res, rej) => { const t = db.transaction('eps', mode); const out = fn(t.objectStore('eps')); t.oncomplete = () => res(out?.result ?? out); t.onerror = () => rej(t.error); });
+  },
+  has: id => DL.ids.has(id),
+  syncIds() { save('dlIds', [...this.ids]); },
+  async get(id) { const db = await this.open(); return new Promise(res => { const q = db.transaction('eps').objectStore('eps').get(id); q.onsuccess = () => res(q.result); q.onerror = () => res(null); }); },
+  async all() { const db = await this.open(); return new Promise(res => { const q = db.transaction('eps').objectStore('eps').getAll(); q.onsuccess = () => res(q.result || []); q.onerror = () => res([]); }); },
+  async remove(id) { await this.tx('readwrite', st => st.delete(id)); this.ids.delete(id); this.syncIds(); },
+  async download(item, onProgress) {
+    let r;
+    try { r = await fetch(item.src, { mode: 'cors' }); }
+    catch { throw new Error('este podcast não permite baixar pelo app'); }
+    if (!r.ok) throw new Error('não consegui baixar (erro ' + r.status + ')');
+    const total = +r.headers.get('content-length') || 0, reader = r.body.getReader(), parts = [];
+    let got = 0;
+    for (;;) { const { done, value } = await reader.read(); if (done) break; parts.push(value); got += value.length; onProgress?.(total ? got / total : 0, got); }
+    const blob = new Blob(parts, { type: r.headers.get('content-type') || 'audio/mpeg' });
+    const { src, ...meta } = item;
+    await this.tx('readwrite', st => st.put({ id: item.id, blob, meta: { ...meta, src }, size: blob.size, at: Date.now() }));
+    this.ids.add(item.id); this.syncIds();
+    try { navigator.storage?.persist?.(); } catch {}
+  }
+};
+let dlUrl = null;
+const mb = n => (n / 1048576).toFixed(n > 104857600 ? 0 : 1) + ' MB';
+
 // ---------- Estado ----------
 let favs = load('favs', []);          // itens favoritados (músicas e episódios)
 let subs = load('subs', []);          // podcasts seguidos
@@ -123,6 +160,7 @@ function itemRow(i, list) {
     ${list !== 'queue' && list !== 'favs' && i.rank ? `<span class="rank">${i.rank}</span>` : ''}
     <img src="${esc(i.art)}" alt="" loading="lazy">
     <div class="t" data-play="${esc(i.id)}" data-list="${esc(list)}"><b>${esc(i.title)}</b><span>${esc(meta)}</span></div>
+    ${i.kind === 'episode' ? `<button class="ico dl${DL.has(i.id) ? ' on' : ''}" data-dl="${esc(i.id)}" aria-label="${DL.has(i.id) ? 'Baixado. Tocar para apagar' : 'Baixar para ouvir sem internet'}">${DL.has(i.id) ? '✓' : '⬇'}</button>` : ''}
     <button class="ico${isFav(i.id) ? ' on' : ''}" data-fav="${esc(i.id)}" aria-label="Favoritar">${isFav(i.id) ? '♥' : '♡'}</button>
     ${list === 'pl' ? `<button class="ico" data-plrm="${esc(i.id)}" aria-label="Tirar da playlist">✕</button>` : `<button class="ico" data-add="${esc(i.id)}" aria-label="Adicionar à playlist ou fila">+</button>`}
   </li>`;
@@ -364,8 +402,15 @@ function renderBiblioteca() {
   view.innerHTML = `${queue.length ? `<div class="hrow"><h2>Tocando agora · fila</h2><a href="#" class="lnk" data-clear>Limpar</a></div><ul class="list">${(lists.queue = remember(queue).map(i => i.id), queue.slice(Math.max(0, idx), idx + 6).map(i => itemRow(i, 'queue')).join(''))}</ul>` : ''}<div class="hrow"><h2>Minhas playlists</h2><button class="lnk" data-plnew>+ Nova</button></div>
     ${pls.length ? `<div class="row">${pls.map(p => `<button class="card" data-pl="${esc(p.id)}"><span class="cover"><img src="${esc(plCover(p))}" alt="" loading="lazy"></span><b>${esc(p.name)}</b><span>${p.items.length} músicas</span></button>`).join('')}</div>` : '<p class="muted">Crie sua primeira playlist com o + ao lado de qualquer música.</p>'}
     <div class="hrow"><h2>Favoritos</h2>${favs.length ? '<button class="pall" data-playall="favs">▶ Tocar tudo</button>' : ''}</div>${listHTML('favs', favs)}
+    ${DL.ids.size ? '<h2>Baixados · sem internet</h2><div id="dls"><p class="muted">Carregando…</p></div>' : ''}
     ${(() => { const sv = load('scSaved', []); return sv.length ? `<h2>SoundCloud</h2>${listHTML('scs', sv)}` : ''; })()}
     ${subs.length ? `<h2>Podcasts seguidos</h2><div class="row">${subs.map(showTile).join('')}</div>` : ''}`;
+}
+async function loadDownloads() {
+  const box = $('#dls'); if (!box) return;
+  const all = (await DL.all()).sort((a, b) => b.at - a.at);
+  const total = all.reduce((n, r) => n + (r.size || 0), 0);
+  box.innerHTML = `<p class="muted">${all.length} ${all.length === 1 ? 'episódio' : 'episódios'} · ${mb(total)} no aparelho</p>${listHTML('dls', all.map(r => r.meta))}`;
 }
 function renderFila() {
   view.innerHTML = `<h2>Fila</h2>${queue.length ? `<p class="muted">${queue.length} itens · <a href="#" data-clear>limpar fila</a></p>` : ''}${listHTML('queue', queue)}`;
@@ -373,7 +418,7 @@ function renderFila() {
 
 function render() {
   delete view.dataset.show;
-  ({ inicio: renderInicio, busca: renderBusca, playlist: () => renderPlaylist(plId), podcasts: renderPodcasts, biblioteca: renderBiblioteca, fila: renderFila }[tab] || renderInicio)();
+  ({ inicio: renderInicio, busca: renderBusca, playlist: () => renderPlaylist(plId), biblioteca: () => { renderBiblioteca(); loadDownloads(); }, podcasts: renderPodcasts, fila: renderFila }[tab] || renderInicio)();
   scrollTo(0, 0);
 }
 function setTabs() { const t = tab === 'playlist' ? 'biblioteca' : tab; document.querySelectorAll('.tabs button[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === t)); }
@@ -526,7 +571,17 @@ async function scPlay(i) {
 function playAudio(i, autoplay, note) {
   stopAll();
   if (i.kind === 'episode') save('lastEp', i);
+  if (dlUrl) { URL.revokeObjectURL(dlUrl); dlUrl = null; }
   audio.src = i.src;
+  if (i.kind === 'episode' && DL.has(i.id)) {          // baixado: toca do aparelho, sem internet
+    DL.get(i.id).then(rec => {
+      if (!rec || cur()?.id !== i.id) return;
+      const t = audio.currentTime;
+      dlUrl = URL.createObjectURL(rec.blob); audio.src = dlUrl;
+      audio.currentTime = t || load('pos', {})[i.id] || 0; audio.playbackRate = rate;
+      if (autoplay) audio.play().catch(() => {});
+    });
+  }
   const pos = load('pos', {})[i.id];
   if (pos && i.kind === 'episode') audio.currentTime = pos;   // retoma episódios de onde parou
   audio.playbackRate = i.kind === 'episode' ? rate : 1;
@@ -664,7 +719,7 @@ function toggleFav(i) {
 
 // ---------- Eventos ----------
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-play],[data-fav],[data-add],[data-sugplay],[data-sugnext],[data-ytpl],[data-ytsave],[data-addq],[data-addpl],[data-pl],[data-plnew],[data-plrm],[data-plrename],[data-pldel],[data-shuffle],[data-sheetclose],[data-show],[data-filter],[data-recent],[data-artist],[data-playall],[data-chart],[data-genre],[data-topic],[data-follow],[data-clear],[data-tab]');
+  const t = e.target.closest('[data-play],[data-fav],[data-add],[data-dl],[data-dldel],[data-sugplay],[data-sugnext],[data-ytpl],[data-ytsave],[data-addq],[data-addpl],[data-pl],[data-plnew],[data-plrm],[data-plrename],[data-pldel],[data-shuffle],[data-sheetclose],[data-show],[data-filter],[data-recent],[data-artist],[data-playall],[data-chart],[data-genre],[data-topic],[data-follow],[data-clear],[data-tab]');
   if (!t) return;
   const d = t.dataset;
   if (d.play) {
@@ -673,6 +728,20 @@ document.addEventListener('click', e => {
   } else if (d.fav) {
     toggleFav(cache[d.fav]); t.classList.toggle('on'); t.textContent = isFav(d.fav) ? '♥' : '♡';
     if (cur()?.id === d.fav) showPlayer(cur());
+  } else if (d.dl) {
+    const i = cache[d.dl]; if (!i) return;
+    if (DL.has(i.id)) {
+      openSheet(`<h2 id="sheetT">Apagar o download?</h2><p class="muted">“${esc(i.title)}” continua disponível online.</p>
+        <div class="links"><button class="pall danger" data-dldel="${esc(i.id)}">Apagar</button><button class="chipb" data-sheetclose>Cancelar</button></div>`);
+    } else if (!DL.busy[i.id]) {
+      DL.busy[i.id] = 1; t.classList.add('busy'); t.textContent = '0%';
+      DL.download(i, f => { if (f) t.textContent = Math.floor(f * 100) + '%'; })
+        .then(() => { t.textContent = '✓'; t.classList.add('on'); toast('Baixado: dá para ouvir sem internet'); })
+        .catch(e => { t.textContent = '⬇'; toast(e.message); })
+        .finally(() => { delete DL.busy[i.id]; t.classList.remove('busy'); });
+    }
+  } else if (d.dldel) {
+    DL.remove(d.dldel).then(() => { closeSheet(); toast('Download apagado'); if (tab === 'biblioteca') render(); else document.querySelectorAll(`[data-dl="${CSS.escape(d.dldel)}"]`).forEach(b => { b.textContent = '⬇'; b.classList.remove('on'); }); });
   } else if (d.sugplay) {
     jsonp(`${DEEZER}/playlist/${d.sugplay}/tracks?limit=60`).then(r => {
       const items = remember((r.data || []).filter(t => t.preview).map((t, n) => ({ ...dzTrack(t, n), rank: null })));
