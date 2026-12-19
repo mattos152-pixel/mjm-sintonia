@@ -238,3 +238,16 @@ body{padding-bottom:calc(150px + env(safe-area-inset-bottom))}
 .sclogo{width:40px;height:40px;flex:none;border-radius:10px;background:#ff5500;color:#fff;display:flex;align-items:center;justify-content:center;font-size:22px}
 .scpaste b{display:block;font-size:15px}
 .scpaste em{display:block;font-style:normal;font-size:13px;color:#e5b9a4}
+
+/* v17: celular deitado — player em tela cheia vira modo cinema */
+@media (orientation:landscape) and (max-height:560px){
+  .player.full{flex-direction:row;flex-wrap:wrap;align-content:center;justify-content:center;gap:0 18px;padding:8px 56px calc(8px + env(safe-area-inset-bottom))}
+  .player.full.video .ytbox{order:-1;width:min(62vw,calc((100vh - 24px) * 16 / 9));height:calc(100vh - 24px);max-width:none;aspect-ratio:auto;margin:0}
+  .player.full.video .ptop,.player.full.video #seek,.player.full.video .ptime,.player.full.video .pctl{width:min(30vw,320px)}
+  .player.full.video{display:grid;grid-template-columns:auto min(30vw,320px);grid-template-rows:auto auto auto auto;align-items:center}
+  .player.full.video .ytbox{grid-row:1 / span 4}
+  .player.full.video .ptop img{display:none}
+  .player.full .ptop img{width:min(40vh,200px);height:min(40vh,200px)}
+  .player.full .pinfo b{font-size:18px}
+  .player.full .big{width:56px;height:56px}
+}
