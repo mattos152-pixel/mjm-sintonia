@@ -1,0 +1,325 @@
+// Sintonia — músicas (Audius) + podcasts (Apple Podcasts / iTunes Search API)
+// Tudo roda no navegador, sem servidor. Favoritos e fila ficam no localStorage.
+{
+const APP = 'sintonia_app';
+const AUDIUS = 'https://api.audius.co/v1';
+const ITUNES = 'https://itunes.apple.com';
+const $ = s => document.querySelector(s);
+const view = $('#view'), audio = $('#audio');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = s => { s = Math.floor(s || 0); const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = String(s%60).padStart(2,'0'); return h ? `${h}:${String(m).padStart(2,'0')}:${x}` : `${m}:${x}`; };
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+
+// ---------- Estado ----------
+let favs = load('favs', []);          // itens favoritados (músicas e episódios)
+let subs = load('subs', []);          // podcasts seguidos
+let queue = load('queue', []);        // fila de reprodução
+let idx = load('idx', -1);
+let tab = 'inicio';
+let cache = {};                        // itens renderizados, por id
+
+// ---------- APIs ----------
+async function getJSON(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+const audiusTrack = t => ({
+  id: 'au:' + t.id, kind: 'music', title: t.title, sub: t.user?.name || '',
+  art: t.artwork?.['480x480'] || t.artwork?.['150x150'] || '',
+  src: `${AUDIUS}/tracks/${t.id}/stream?app_name=${APP}`,
+  dur: t.duration, link: t.permalink ? 'https://audius.co' + t.permalink : ''
+});
+const Audius = {
+  trending: (genre) => getJSON(`${AUDIUS}/tracks/trending?app_name=${APP}${genre ? '&genre=' + encodeURIComponent(genre) : ''}`).then(j => (j.data || []).slice(0, 30).map(audiusTrack)),
+  search: q => getJSON(`${AUDIUS}/tracks/search?query=${encodeURIComponent(q)}&app_name=${APP}`).then(j => (j.data || []).slice(0, 30).map(audiusTrack))
+};
+const podShow = p => ({ pid: p.collectionId, title: p.collectionName, sub: p.artistName, art: p.artworkUrl600 || p.artworkUrl100, feed: p.feedUrl });
+const Pods = {
+  search: q => getJSON(`${ITUNES}/search?media=podcast&country=BR&limit=25&term=${encodeURIComponent(q)}`).then(j => j.results.map(podShow)),
+  episodes: async pid => {
+    const j = await getJSON(`${ITUNES}/lookup?id=${pid}&media=podcast&entity=podcastEpisode&country=BR&limit=50`);
+    const show = j.results.find(r => r.wrapperType === 'track' || r.kind === 'podcast');
+    const eps = j.results.filter(r => r.wrapperType === 'podcastEpisode' && r.episodeUrl).map(e => ({
+      id: 'ep:' + e.trackId, kind: 'episode', title: e.trackName, sub: e.collectionName,
+      art: e.artworkUrl600 || e.artworkUrl160 || show?.artworkUrl600, src: e.episodeUrl,
+      dur: (e.trackTimeMillis || 0) / 1000, date: e.releaseDate, desc: e.shortDescription || '', link: e.trackViewUrl, pid
+    }));
+    return { show: show ? podShow(show) : null, eps };
+  }
+};
+// Deezer: paradas do Brasil. Usa JSONP porque a API do Deezer não libera acesso direto do navegador.
+// As faixas vêm como prévia de 30 s; a música completa abre no Spotify/YouTube/Deezer.
+function jsonp(url) {
+  return new Promise((res, rej) => {
+    const cb = 'dz' + Math.random().toString(36).slice(2), s = document.createElement('script');
+    const clean = () => { clearTimeout(t); delete window[cb]; s.remove(); };
+    const t = setTimeout(() => { clean(); rej(new Error('tempo esgotado')); }, 12000);
+    window[cb] = d => { clean(); d && d.error ? rej(new Error(d.error.message || 'Deezer')) : res(d); };
+    s.onerror = () => { clean(); rej(new Error('Deezer indisponível')); };
+    s.src = url + (url.includes('?') ? '&' : '?') + 'output=jsonp&callback=' + cb;
+    document.head.appendChild(s);
+  });
+}
+const DEEZER = 'https://api.deezer.com';
+const dzTrack = (t, n) => ({
+  id: 'dz:' + t.id, kind: 'preview', rank: n + 1, title: t.title_short || t.title, sub: t.artist?.name || '',
+  art: t.album?.cover_big || t.album?.cover_medium || '', src: t.preview, dur: 30, full: t.duration, link: t.link
+});
+// "Top Brasil" (todos os gêneros) tem id fixo; os demais gêneros são achados por busca de playlist editorial.
+const CHARTS = [
+  { name: 'Top Brasil', id: 1111141961, q: 'Top Brasil' },
+  { name: 'Funk', q: 'Top Funk' }, { name: 'Sertanejo', q: 'Top Sertanejo' }, { name: 'Pagode', q: 'Pagode Hits' },
+  { name: 'Rap e Trap', q: 'Rap Brasil' }, { name: 'Pop', q: 'Pop Brasil' }, { name: 'Gospel', q: 'Top Gospel' },
+  { name: 'Piseiro e Forró', q: 'Piseiro' }, { name: 'MPB', q: 'MPB' }, { name: 'Rock', q: 'Rock Brasil' },
+  { name: 'Mundo', id: 3155776842, q: 'Top Mundo' }
+];
+const Charts = {
+  async playlistId(c) {
+    if (c.id) return c.id;
+    const r = await jsonp(`${DEEZER}/search/playlist?q=${encodeURIComponent(c.q)}&limit=15`);
+    const list = r.data || [];
+    const p = list.find(p => /deezer/i.test(p.user?.name || '')) || list[0];
+    if (!p) throw new Error('playlist não encontrada');
+    return (c.id = p.id);
+  },
+  async tracks(c) {
+    let id;
+    try { id = await this.playlistId(c); }
+    catch (e) { if (!c.q) throw e; delete c.id; id = await this.playlistId({ q: c.q }); }
+    const r = await jsonp(`${DEEZER}/playlist/${id}/tracks?limit=50`);
+    return (r.data || []).filter(t => t.preview && t.readable !== false).map(dzTrack);
+  }
+};
+
+// Links para buscar o mesmo conteúdo nas grandes plataformas (abre o app oficial)
+const extLinks = q => {
+  const e = encodeURIComponent(q);
+  return [
+    ['Spotify', `https://open.spotify.com/search/${e}`],
+    ['YouTube Music', `https://music.youtube.com/search?q=${e}`],
+    ['Apple Music', `https://music.apple.com/br/search?term=${e}`],
+    ['Deezer', `https://www.deezer.com/search/${e}`]
+  ];
+};
+
+// ---------- Renderização ----------
+const remember = items => { items.forEach(i => cache[i.id] = i); return items; };
+const isFav = id => favs.some(f => f.id === id);
+const cur = () => queue[idx];
+
+function itemRow(i, list) {
+  const now = cur()?.id === i.id ? ' now' : '';
+  const meta = i.kind === 'episode'
+    ? [i.date ? new Date(i.date).toLocaleDateString('pt-BR') : '', i.dur ? fmt(i.dur) : ''].filter(Boolean).join(' · ')
+    : i.kind === 'preview' ? [i.sub, 'prévia 30s'].filter(Boolean).join(' · ')
+    : [i.sub, i.dur ? fmt(i.dur) : ''].filter(Boolean).join(' · ');
+  return `<li class="item${now}">
+    ${list !== 'queue' && list !== 'favs' && i.rank ? `<span class="rank">${i.rank}</span>` : ''}
+    <img src="${esc(i.art)}" alt="" loading="lazy">
+    <div class="t" data-play="${esc(i.id)}" data-list="${esc(list)}"><b>${esc(i.title)}</b><span>${esc(meta)}</span></div>
+    <button class="ico${isFav(i.id) ? ' on' : ''}" data-fav="${esc(i.id)}" aria-label="Favoritar">${isFav(i.id) ? '♥' : '♡'}</button>
+    <button class="ico" data-add="${esc(i.id)}" aria-label="Adicionar à fila">+</button>
+  </li>`;
+}
+const lists = {};
+function listHTML(name, items) {
+  lists[name] = remember(items).map(i => i.id);
+  return items.length ? `<ul class="list">${items.map(i => itemRow(i, name)).join('')}</ul>` : '<p class="empty">Nada por aqui ainda.</p>';
+}
+const showTile = p => `<button class="tile" data-show="${esc(p.pid)}"><img src="${esc(p.art)}" alt="" loading="lazy"><b>${esc(p.title)}</b><span>${esc(p.sub)}</span></button>`;
+const loading = () => view.innerHTML = '<p class="empty">Carregando…</p>';
+const fail = e => `<div class="err">Não consegui carregar agora (${esc(e.message)}). Verifique a conexão e tente de novo.</div>`;
+
+const GENRES = ['', 'Electronic', 'Hip-Hop/Rap', 'Pop', 'Rock', 'R&B/Soul', 'Lo-Fi', 'Latin', 'Jazz'];
+const POD_TOPICS = ['Notícias', 'Tecnologia', 'Humor', 'Negócios', 'Histórias', 'Ciência', 'Esportes', 'True crime'];
+let genre = '';
+
+let chart = 0;
+async function renderInicio() {
+  const c = CHARTS[chart];
+  view.innerHTML = `
+    <h2>Mais tocadas no Brasil</h2>
+    <div class="chips">${CHARTS.map((x, n) => `<button data-chart="${n}" class="${n === chart ? 'on' : ''}">${esc(x.name)}</button>`).join('')}</div>
+    <p class="muted">${chart === 0 ? 'Todos os gêneros. ' : ''}Toque para ouvir uma prévia de 30s. Use ↗ no player para ouvir a música completa no Spotify.</p>
+    <div id="top"><p class="empty">Carregando ${esc(c.name)}…</p></div>
+    <h2>Independentes em alta · músicas completas</h2>
+    <div class="chips">${GENRES.map(g => `<button data-genre="${esc(g)}" class="${g === genre ? 'on' : ''}">${g || 'Tudo'}</button>`).join('')}</div>
+    <div id="trend"><p class="empty">Carregando…</p></div>
+    <p class="muted">Faixas completas do Audius, plataforma aberta de artistas independentes.</p>`;
+  Charts.tracks(c).then(r => { if (CHARTS[chart] === c) $('#top').innerHTML = listHTML('top', r); })
+    .catch(e => { if (CHARTS[chart] === c) $('#top').innerHTML = fail(e); });
+  loadTrend();
+}
+async function loadTrend() {
+  const g = genre;
+  try { const r = await Audius.trending(g); if (g === genre && $('#trend')) $('#trend').innerHTML = listHTML('trend', r.slice(0, 15)); }
+  catch (e) { if ($('#trend')) $('#trend').innerHTML = fail(e); }
+}
+
+let topic = POD_TOPICS[0];
+async function renderPodcasts() {
+  view.innerHTML = `
+    ${subs.length ? `<h2>Seguindo</h2><div class="row">${subs.map(showTile).join('')}</div>` : ''}
+    <h2>Descobrir podcasts</h2>
+    <div class="chips">${POD_TOPICS.map(t => `<button data-topic="${esc(t)}" class="${t === topic ? 'on' : ''}">${t}</button>`).join('')}</div>
+    <div id="discover" class="row"><p class="empty">Carregando…</p></div>`;
+  try { const r = await Pods.search(topic); $('#discover').innerHTML = r.map(showTile).join('') || '<p class="empty">Nenhum resultado.</p>'; }
+  catch (e) { $('#discover').innerHTML = fail(e); }
+}
+
+async function renderShow(pid) {
+  loading();
+  try {
+    const { show, eps } = await Pods.episodes(pid);
+    const s = show || { pid, title: eps[0]?.sub || 'Podcast', art: eps[0]?.art, sub: '' };
+    const following = subs.some(x => String(x.pid) === String(pid));
+    view.innerHTML = `
+      <div class="pod-head"><img src="${esc(s.art)}" alt=""><div><h2>${esc(s.title)}</h2><span class="muted">${esc(s.sub)}</span>
+      <div class="links"><a href="#" data-follow="${esc(pid)}">${following ? '✓ Seguindo' : '+ Seguir'}</a></div></div></div>
+      <h2>Episódios</h2>${listHTML('show', eps)}`;
+    view.dataset.show = JSON.stringify(s);
+  } catch (e) { view.innerHTML = fail(e); }
+}
+
+async function renderSearch(q) {
+  tab = 'busca'; setTabs();
+  view.innerHTML = `<h2>Músicas</h2><div id="sm"><p class="empty">Buscando…</p></div>
+    <h2>Podcasts</h2><div id="sp" class="row"><p class="empty">Buscando…</p></div>
+    <h2>Ouvir “${esc(q)}” em outras plataformas</h2>
+    <div class="links">${extLinks(q).map(([n, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${n} ↗</a>`).join('')}</div>`;
+  Audius.search(q).then(r => $('#sm').innerHTML = listHTML('search', r)).catch(e => $('#sm').innerHTML = fail(e));
+  Pods.search(q).then(r => $('#sp').innerHTML = r.map(showTile).join('') || '<p class="empty">Nenhum podcast.</p>').catch(e => $('#sp').innerHTML = fail(e));
+}
+
+function renderBiblioteca() {
+  view.innerHTML = `<h2>Favoritos</h2>${listHTML('favs', favs)}
+    ${subs.length ? `<h2>Podcasts seguidos</h2><div class="row">${subs.map(showTile).join('')}</div>` : ''}`;
+}
+function renderFila() {
+  view.innerHTML = `<h2>Fila</h2>${queue.length ? `<p class="muted">${queue.length} itens · <a href="#" data-clear>limpar fila</a></p>` : ''}${listHTML('queue', queue)}`;
+}
+
+function render() {
+  delete view.dataset.show;
+  ({ inicio: renderInicio, podcasts: renderPodcasts, biblioteca: renderBiblioteca, fila: renderFila }[tab] || renderInicio)();
+  scrollTo(0, 0);
+}
+function setTabs() { document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab)); }
+
+// ---------- Player ----------
+function setQueue(items, start) { queue = items.slice(); idx = start; persist(); playCurrent(); }
+function persist() { save('queue', queue); save('idx', idx); }
+
+function playCurrent(autoplay = true) {
+  const i = cur(); if (!i) return;
+  audio.src = i.src;
+  const pos = load('pos', {})[i.id];
+  if (pos && i.kind === 'episode') audio.currentTime = pos;   // retoma episódios de onde parou
+  audio.playbackRate = i.kind === 'episode' ? rate : 1;
+  if (autoplay) audio.play().catch(() => {});
+  showPlayer(i);
+  document.querySelectorAll('.item').forEach(li => li.classList.toggle('now', li.querySelector('[data-play]')?.dataset.play === i.id));
+}
+function showPlayer(i) {
+  $('#player').hidden = false;
+  $('#pArt').src = i.art || 'icon.svg';
+  $('#pTitle').textContent = i.title;
+  $('#pSub').textContent = i.kind === 'preview' ? `${i.sub} · prévia 30s` : i.sub;
+  $('#pFav').textContent = isFav(i.id) ? '♥' : '♡';
+  $('#pFav').classList.toggle('on', isFav(i.id));
+  $('#ext').href = i.kind !== 'episode' ? extLinks(`${i.title} ${i.sub}`)[0][1] : (i.link || '#');
+  $('#ext').title = i.kind !== 'episode' ? 'Ouvir completa no Spotify' : 'Abrir no Apple Podcasts';
+  ['back', 'fwd', 'rate'].forEach(b => $('#' + b).style.visibility = i.kind === 'episode' ? 'visible' : 'hidden');
+  if ('mediaSession' in navigator) {
+    navigator.mediaSession.metadata = new MediaMetadata({ title: i.title, artist: i.sub, artwork: i.art ? [{ src: i.art, sizes: '480x480' }] : [] });
+  }
+}
+const go = d => { if (idx + d >= 0 && idx + d < queue.length) { idx += d; persist(); playCurrent(); } };
+let rate = load('rate', 1);
+$('#rate').textContent = rate + '×';
+
+audio.addEventListener('play', () => $('#play').textContent = '⏸');
+audio.addEventListener('pause', () => $('#play').textContent = '▶');
+audio.addEventListener('ended', () => go(1));
+audio.addEventListener('error', () => { $('#pSub').textContent = 'Não foi possível tocar este item. Pulando…'; setTimeout(() => go(1), 1500); });
+let lastSave = 0;
+audio.addEventListener('timeupdate', () => {
+  const d = audio.duration || cur()?.dur || 0;
+  $('#tCur').textContent = fmt(audio.currentTime);
+  $('#tDur').textContent = fmt(d);
+  if (!seeking && d) $('#seek').value = audio.currentTime / d * 1000;
+  const i = cur();
+  if (i?.kind === 'episode' && Date.now() - lastSave > 5000) {
+    lastSave = Date.now(); const p = load('pos', {}); p[i.id] = audio.currentTime; save('pos', p);
+  }
+});
+let seeking = false;
+$('#seek').addEventListener('input', () => seeking = true);
+$('#seek').addEventListener('change', e => { const d = audio.duration || 0; if (d) audio.currentTime = e.target.value / 1000 * d; seeking = false; });
+$('#play').onclick = () => audio.paused ? audio.play().catch(() => {}) : audio.pause();
+$('#prev').onclick = () => audio.currentTime > 5 ? audio.currentTime = 0 : go(-1);
+$('#next').onclick = () => go(1);
+$('#back').onclick = () => audio.currentTime = Math.max(0, audio.currentTime - 15);
+$('#fwd').onclick = () => audio.currentTime += 30;
+$('#rate').onclick = () => { const r = [1, 1.25, 1.5, 1.75, 2, 0.75]; rate = r[(r.indexOf(rate) + 1) % r.length]; audio.playbackRate = rate; save('rate', rate); $('#rate').textContent = rate + '×'; };
+$('#pFav').onclick = () => { const i = cur(); if (i) toggleFav(i); showPlayer(i); };
+if ('mediaSession' in navigator) {
+  const ms = navigator.mediaSession;
+  ms.setActionHandler('play', () => audio.play());
+  ms.setActionHandler('pause', () => audio.pause());
+  ms.setActionHandler('previoustrack', () => go(-1));
+  ms.setActionHandler('nexttrack', () => go(1));
+  try { ms.setActionHandler('seekbackward', () => audio.currentTime -= 15); ms.setActionHandler('seekforward', () => audio.currentTime += 30); } catch {}
+}
+
+function toggleFav(i) {
+  favs = isFav(i.id) ? favs.filter(f => f.id !== i.id) : [i, ...favs];
+  save('favs', favs);
+}
+
+// ---------- Eventos ----------
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-play],[data-fav],[data-add],[data-show],[data-chart],[data-genre],[data-topic],[data-follow],[data-clear],[data-tab]');
+  if (!t) return;
+  const d = t.dataset;
+  if (d.play) {
+    const ids = lists[d.list] || [d.play];
+    setQueue(ids.map(id => cache[id]).filter(Boolean), ids.indexOf(d.play));
+  } else if (d.fav) {
+    toggleFav(cache[d.fav]); t.classList.toggle('on'); t.textContent = isFav(d.fav) ? '♥' : '♡';
+    if (cur()?.id === d.fav) showPlayer(cur());
+  } else if (d.add) {
+    queue.push(cache[d.add]); if (idx < 0) { idx = 0; playCurrent(); } persist();
+    t.textContent = '✓'; setTimeout(() => t.textContent = '+', 1200);
+  } else if (d.show) {
+    renderShow(d.show); scrollTo(0, 0);
+  } else if (d.chart !== undefined) {
+    chart = +d.chart; renderInicio();
+  } else if (d.genre !== undefined) {
+    genre = d.genre;
+    t.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === t));
+    $('#trend').innerHTML = '<p class="empty">Carregando…</p>'; loadTrend();
+  } else if (d.topic) {
+    topic = d.topic; renderPodcasts();
+  } else if (d.follow) {
+    e.preventDefault();
+    const s = JSON.parse(view.dataset.show || 'null');
+    if (subs.some(x => String(x.pid) === d.follow)) subs = subs.filter(x => String(x.pid) !== d.follow);
+    else if (s) subs = [s, ...subs];
+    save('subs', subs);
+    t.textContent = subs.some(x => String(x.pid) === d.follow) ? '✓ Seguindo' : '+ Seguir';
+  } else if (d.clear !== undefined) {
+    e.preventDefault(); audio.pause(); queue = []; idx = -1; persist(); $('#player').hidden = true; renderFila();
+  } else if (d.tab) {
+    tab = d.tab; setTabs(); $('#q').value = ''; render();
+  }
+});
+$('#searchForm').addEventListener('submit', e => { e.preventDefault(); const q = $('#q').value.trim(); if (q) { $('#q').blur(); renderSearch(q); } });
+
+// ---------- Início ----------
+if (cur()) playCurrent(false);
+render();
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+}

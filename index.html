@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#12101a">
+<title>MJM Sintonia</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <h1>MJM Sintonia</h1>
+  <form id="searchForm" role="search">
+    <input id="q" type="search" placeholder="Buscar músicas e podcasts" autocomplete="off" aria-label="Buscar">
+  </form>
+</header>
+
+<main id="view"></main>
+
+<nav class="tabs" aria-label="Seções">
+  <button data-tab="inicio" class="on">Início</button>
+  <button data-tab="podcasts">Podcasts</button>
+  <button data-tab="biblioteca">Biblioteca</button>
+  <button data-tab="fila">Fila</button>
+</nav>
+
+<section id="player" class="player" hidden>
+  <div class="ptop">
+    <img id="pArt" alt="">
+    <div class="pinfo"><b id="pTitle"></b><span id="pSub"></span></div>
+    <button id="pFav" class="ico" aria-label="Favoritar">♡</button>
+  </div>
+  <input id="seek" type="range" min="0" max="1000" value="0" aria-label="Posição">
+  <div class="ptime"><span id="tCur">0:00</span><span id="tDur">0:00</span></div>
+  <div class="pctl">
+    <button id="rate" class="sm" aria-label="Velocidade">1×</button>
+    <button id="prev" class="ico" aria-label="Anterior">⏮</button>
+    <button id="back" class="sm" aria-label="Voltar 15 segundos">−15</button>
+    <button id="play" class="big" aria-label="Tocar">▶</button>
+    <button id="fwd" class="sm" aria-label="Avançar 30 segundos">+30</button>
+    <button id="next" class="ico" aria-label="Próxima">⏭</button>
+    <a id="ext" class="sm" target="_blank" rel="noopener" aria-label="Abrir em outra plataforma">↗</a>
+  </div>
+</section>
+
+<audio id="audio" preload="metadata"></audio>
+<script src="app.js"></script>
+</body>
+</html>
