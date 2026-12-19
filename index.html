@@ -14,19 +14,17 @@
 </head>
 <body>
 <header class="top">
-  <h1>MJM Sintonia</h1>
-  <form id="searchForm" role="search">
-    <input id="q" type="search" placeholder="Buscar músicas e podcasts" autocomplete="off" aria-label="Buscar">
-  </form>
+  <div class="brand"><span id="hello">Olá</span><h1>MJM Sintonia</h1></div>
+  <button class="round" data-tab="busca" aria-label="Buscar"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg></button>
 </header>
 
 <main id="view"></main>
 
 <nav class="tabs" aria-label="Seções">
   <button data-tab="inicio" class="on">Início</button>
+  <button data-tab="busca">Buscar</button>
   <button data-tab="podcasts">Podcasts</button>
   <button data-tab="biblioteca">Biblioteca</button>
-  <button data-tab="fila">Fila</button>
 </nav>
 
 <section id="player" class="player" hidden>

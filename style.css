@@ -59,7 +59,7 @@ h2{font-size:20px;margin:22px 0 10px}
 .sm{min-width:44px;min-height:44px;font-size:13px;color:var(--mute);display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
 .rank{width:22px;flex:none;text-align:center;font-weight:800;color:var(--mute);font-size:15px}
 .item:nth-child(-n+3) .rank{color:var(--acc)}
-.top h1{font-size:22px;white-space:nowrap}
+
 #ext{color:var(--ink);font-size:18px}
 
 /* v3: tocar tudo + player em tela cheia */
@@ -86,3 +86,64 @@ body.noscroll{overflow:hidden}
 .player.full.video .ptop img{display:none}
 .player.full .ytbox{max-width:640px;align-self:center}
 body.vid{padding-bottom:calc(440px + env(safe-area-inset-bottom))}
+
+/* v5: novo visual */
+.top{justify-content:space-between}
+.brand{display:flex;flex-direction:column;line-height:1.15}
+.brand span{font-size:13px;color:var(--mute)}
+.top h1{font-size:24px;background:none;-webkit-background-clip:initial;background-clip:initial;color:var(--acc)}
+.round{width:44px;height:44px;border-radius:50%;background:var(--card);display:flex;align-items:center;justify-content:center;color:var(--ink)}
+h2{font-size:20px;font-weight:800}
+.hrow h2{margin-bottom:10px}
+.lnk{color:var(--acc);font-weight:600;font-size:14px;min-height:44px;text-decoration:none}
+.chips{margin-top:16px}
+.chips button.on{background:var(--ink);border-color:var(--ink);color:var(--bg);font-weight:600}
+.chips.wrap{flex-wrap:wrap;overflow:visible}
+
+.hero{display:flex;gap:16px;align-items:center;background:var(--acc);border-radius:22px;padding:16px;margin-top:6px;color:#12101a}
+.hero.skel{height:144px;background:var(--card)}
+.hero img{width:112px;height:112px;border-radius:16px;object-fit:cover;flex:none;background:#2a1f45}
+.hero-t{display:flex;flex-direction:column;gap:3px}
+.hero-k{font-size:12px;font-weight:600;color:#3b0a1c}
+.hero-t b{font-size:26px;line-height:1.05;font-weight:800}
+.hero-t>span:not(.hero-k){font-size:14px;color:#3b0a1c}
+.hero-b{margin-top:8px;align-self:flex-start;min-height:42px;padding:0 16px;border-radius:21px;background:#12101a;color:#f3f0ff;font-weight:600;font-size:14px}
+
+.card{flex:none;width:136px;scroll-snap-align:start;text-align:left;display:flex;flex-direction:column;gap:3px}
+.cover{position:relative;display:block;width:136px;height:136px;border-radius:16px;overflow:hidden;background:var(--card)}
+.cover img{width:100%;height:100%;object-fit:cover;display:block}
+.cover i{position:absolute;left:0;bottom:0;padding:18px 10px 4px;font-style:normal;font-size:30px;font-weight:800;color:#fff;background:linear-gradient(transparent,#000a);width:100%;box-sizing:border-box}
+.card b{font-size:14px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card span:last-child{font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.spot{display:inline-flex;align-items:center;min-height:40px;margin-top:6px;font-size:14px;color:var(--mute)}
+
+.cont{display:flex;gap:12px;align-items:center;width:100%;text-align:left;background:var(--card);border-radius:16px;padding:12px}
+.cont img{width:52px;height:52px;border-radius:12px;object-fit:cover;flex:none}
+.cont-t{flex:1;display:flex;flex-direction:column;gap:6px}
+.cont-t b{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cont-t>span:last-child{font-size:12px;color:var(--mute)}
+.bar{display:block;height:4px;border-radius:2px;background:#2e2840}
+.bar i{display:block;height:4px;border-radius:2px;background:var(--acc2)}
+
+.sbar{display:flex;align-items:center;gap:8px;height:50px;padding:0 14px;border-radius:25px;background:var(--card);border:2px solid var(--acc);color:var(--mute);margin-top:4px}
+.sbar input{flex:1;border:0;background:none;outline:none;font-size:16px;color:var(--ink)}
+.best{display:flex;gap:14px;align-items:center;background:var(--card);border-radius:18px;padding:14px}
+.best img{width:84px;height:84px;border-radius:14px;object-fit:cover;flex:none}
+.best .t{flex:1;cursor:pointer;display:flex;flex-direction:column;gap:3px}
+.best .t b{font-size:22px;font-weight:800;line-height:1.1}
+.best .t span{font-size:14px;color:var(--mute)}
+.best .t em{align-self:flex-start;font-style:normal;padding:3px 8px;border-radius:8px;background:#3a1a35;color:#ff9cc0;font-size:12px;font-weight:600}
+.artist{flex:none;width:104px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:6px}
+.artist img{width:96px;height:96px;border-radius:50%;object-fit:cover;background:var(--card)}
+.artist b{font-size:13px;line-height:1.2}
+.back{margin-top:4px}
+
+/* mini player compacto; controles completos só em tela cheia */
+.player:not(.full) #seek,.player:not(.full) .ptime,.player:not(.full) #pFav,
+.player:not(.full) .pctl>:not(#play){display:none}
+.player:not(.full){padding:8px 10px;border-radius:16px;background:#2a1f45}
+.player:not(.full) .ptop{padding-right:52px}
+.player:not(.full) .pctl{position:absolute;right:10px;top:9px}
+.player:not(.full) #play{width:44px;height:44px;font-size:16px;background:var(--ink);color:var(--bg)}
+.player:not(.full) .ptop img{width:44px;height:44px}
+body{padding-bottom:calc(150px + env(safe-area-inset-bottom))}
