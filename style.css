@@ -251,3 +251,8 @@ body{padding-bottom:calc(150px + env(safe-area-inset-bottom))}
   .player.full .pinfo b{font-size:18px}
   .player.full .big{width:56px;height:56px}
 }
+
+/* v18: rádios ao vivo */
+.tabs{grid-template-columns:repeat(5,minmax(0,1fr))}
+.tabs button{font-size:13px}
+#view h2 + .sbar{margin-top:0}

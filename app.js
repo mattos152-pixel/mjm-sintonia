@@ -155,6 +155,7 @@ function itemRow(i, list) {
     : i.kind === 'preview' ? [i.sub, YT_KEY ? (i.full ? fmt(i.full) : '') : 'prévia 30s'].filter(Boolean).join(' · ')
     : i.kind === 'sc' ? [i.sub, 'SoundCloud'].join(' · ')
     : i.kind === 'ytv' ? [i.sub, 'YouTube'].join(' · ')
+    : i.kind === 'radio' ? ['● Ao vivo', i.sub].filter(Boolean).join(' · ')
     : [i.sub, i.dur ? fmt(i.dur) : ''].filter(Boolean).join(' · ');
   return `<li class="item${now}">
     ${list !== 'queue' && list !== 'favs' && i.rank ? `<span class="rank">${i.rank}</span>` : ''}
@@ -257,6 +258,61 @@ async function loadTrend() {
 }
 
 let topic = POD_TOPICS[0];
+// ---------- Rádios ao vivo (Radio Browser: catálogo aberto, sem chave) ----------
+const RB = ['https://de1.api.radio-browser.info', 'https://nl1.api.radio-browser.info', 'https://at1.api.radio-browser.info'];
+async function rbGet(path) {
+  for (const h of RB) { try { const r = await fetch(h + path); if (r.ok) return { j: await r.json(), h }; } catch {} }
+  throw new Error('rádios indisponíveis agora');
+}
+const radioItem = st => ({
+  id: 'rd:' + st.stationuuid, kind: 'radio', uuid: st.stationuuid, title: (st.name || 'Rádio').trim(),
+  sub: [st.state, (st.tags || '').split(',').filter(Boolean).slice(0, 2).join(', ')].filter(Boolean).join(' · '),
+  art: /^https:/.test(st.favicon || '') ? st.favicon : 'icon-192.png', src: st.url_resolved || st.url, link: st.homepage
+});
+const RADIO_TAGS = [['', 'Mais ouvidas'], ['sertanejo', 'Sertanejo'], ['gospel', 'Gospel'], ['pop', 'Pop'], ['rock', 'Rock'], ['news', 'Notícias'], ['sports', 'Esportes'], ['mpb', 'MPB'], ['funk', 'Funk'], ['pagode', 'Pagode'], ['forro', 'Forró'], ['jazz', 'Jazz'], ['classical', 'Clássica']];
+let rtag = '', rname = '';
+const Radios = {
+  async list(tag, name) {
+    const key = `rb:${tag}:${name}`.toLowerCase(), c = load(key, null);
+    if (c && Date.now() - c.t < 6 * 36e5) return c.r;
+    const qs = new URLSearchParams({ countrycode: 'BR', hidebroken: 'true', is_https: 'true', order: 'clickcount', reverse: 'true', limit: '80' });
+    if (tag) qs.set('tag', tag);
+    if (name) qs.set('name', name);
+    const { j } = await rbGet('/json/stations/search?' + qs);
+    const seen = new Set(), r = [];
+    for (const st of j) {                            // só links https (o app é https) e sem nomes repetidos
+      const u = st.url_resolved || st.url || '', k = (st.name || '').trim().toLowerCase();
+      if (!/^https:/.test(u) || !k || seen.has(k)) continue;
+      seen.add(k); r.push(radioItem(st));
+    }
+    save(key, { t: Date.now(), r: r.slice(0, 50) });
+    return r.slice(0, 50);
+  },
+  click(i) { rbGet('/json/url/' + i.uuid).catch(() => {}); }   // conta o clique no catálogo (ajuda o projeto)
+};
+function renderRadios() {
+  view.innerHTML = `<h2>Rádios ao vivo</h2>
+    <form id="rForm" class="sbar" role="search">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg>
+      <input id="rq" type="search" enterkeyhint="search" placeholder="Nome da rádio ou cidade" aria-label="Buscar rádio" value="${esc(rname)}" autocomplete="off">
+    </form>
+    <div class="chips">${RADIO_TAGS.map(([k, n]) => `<button data-rtag="${k}" class="${k === rtag && !rname ? 'on' : ''}">${n}</button>`).join('')}</div>
+    <p class="muted">Rádios do Brasil, só áudio: tocam com a tela bloqueada e em segundo plano.</p>
+    <div id="rlist"><p class="empty">Sintonizando…</p></div>`;
+  $('#rForm').addEventListener('submit', e => { e.preventDefault(); rname = $('#rq').value.trim(); $('#rq').blur(); loadRadios(); });
+  loadRadios();
+}
+async function loadRadios() {
+  const box = $('#rlist'); if (!box) return;
+  const tag = rname ? '' : rtag, name = rname;
+  box.innerHTML = '<p class="empty">Sintonizando…</p>';
+  try {
+    const r = await Radios.list(tag, name);
+    if (!$('#rlist') || tag !== (rname ? '' : rtag) || name !== rname) return;
+    box.innerHTML = r.length ? listHTML('radios', r) : '<p class="empty">Nenhuma rádio encontrada. Tente outro nome.</p>';
+  } catch (e) { box.innerHTML = fail(e); }
+}
+
 async function renderPodcasts() {
   view.innerHTML = `
     ${subs.length ? `<h2>Seguindo</h2><div class="row">${subs.map(showTile).join('')}</div>` : ''}
@@ -283,7 +339,7 @@ async function renderShow(pid) {
 
 // ---------- Busca ----------
 let sq = '', sfilter = 'tudo';
-const FILTERS = [['tudo', 'Tudo'], ['youtube', 'YouTube'], ['musicas', 'Músicas'], ['artistas', 'Artistas'], ['podcasts', 'Podcasts']];
+const FILTERS = [['tudo', 'Tudo'], ['youtube', 'YouTube'], ['musicas', 'Músicas'], ['audius', 'Audius'], ['artistas', 'Artistas'], ['podcasts', 'Podcasts']];
 const Search = {
   deezer: q => jsonp(`${DEEZER}/search?q=${encodeURIComponent(q)}&limit=25`).then(r => (r.data || []).filter(t => t.preview).map((t, n) => ({ ...dzTrack(t, n), rank: null }))),
   artists: q => jsonp(`${DEEZER}/search/artist?q=${encodeURIComponent(q)}&limit=12`).then(r => (r.data || []).map(a => ({ aid: a.id, name: a.name, art: a.picture_medium, fans: a.nb_fan }))),
@@ -314,12 +370,12 @@ async function doSearch(q) {
   const [yts, songs, indie, artists, pods] = await Promise.all([
     YT_KEY && want('youtube') ? YTD.search(q).catch(e => { ytErr = e; return { videos: [], playlists: [] }; }) : { videos: [], playlists: [] },
     want('musicas') ? Search.deezer(q).catch(() => []) : [],
-    want('musicas') ? Audius.search(q).catch(() => []) : [],
+    want('musicas') || f === 'audius' ? Audius.search(q).catch(() => []) : [],
     want('artistas') ? Search.artists(q).catch(() => []) : [],
     want('podcasts') ? Pods.search(q).catch(() => []) : []
   ]);
   if (sq !== q || sfilter !== f || !$('#sres')) return;
-  const all = [...songs, ...indie.slice(0, f === 'tudo' ? 5 : 20)];
+  const all = f === 'audius' ? indie : [...songs, ...indie.slice(0, f === 'tudo' ? 5 : 20)];
   remember(all); lists.search = all.map(i => i.id);
   const best = all[0];
   let h = '';
@@ -330,7 +386,7 @@ async function doSearch(q) {
   if (yts.videos.length) { remember(yts.videos); lists.ytv = yts.videos.map(i => i.id); h += `<div class="hrow"><h2>Vídeos do YouTube</h2><button class="lnk" data-playall="ytv">Tocar tudo</button></div><ul class="list">${yts.videos.slice(0, f === 'tudo' ? 6 : 25).map(i => itemRow(i, 'ytv')).join('')}</ul>`; }
   if (ytErr) h += `<p class="muted">YouTube: ${esc(ytErr.message)}.</p>`;
   if (artists.length) h += `<h2>Artistas</h2><div class="row">${artists.slice(0, f === 'tudo' ? 6 : 12).map(a => `<button class="artist" data-artist="${a.aid}" data-name="${esc(a.name)}"><img src="${esc(a.art)}" alt="" loading="lazy"><b>${esc(a.name)}</b></button>`).join('')}</div>`;
-  if (all.length) h += `<h2>Músicas</h2><ul class="list">${all.slice(f === 'tudo' ? 1 : 0, f === 'tudo' ? 9 : 40).map(i => itemRow(i, 'search')).join('')}</ul>`;
+  if (all.length) h += `<h2>${f === 'audius' ? 'Audius · completas, só áudio' : 'Músicas'}</h2>${f === 'audius' ? '<p class="muted">Tocam com a tela bloqueada e em segundo plano.</p>' : ''}<ul class="list">${all.slice(f === 'tudo' ? 1 : 0, f === 'tudo' ? 9 : 40).map(i => itemRow(i, 'search')).join('')}</ul>`;
   if (pods.length) h += `<h2>Podcasts</h2><div class="row">${pods.slice(0, 12).map(showTile).join('')}</div>`;
   h += `<h2>Ouvir “${esc(q)}” em outros apps</h2><div class="links">${extLinks(q).map(([n, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${n} ↗</a>`).join('')}</div>`;
   box.innerHTML = (best || artists.length || pods.length || yts.videos.length || yts.playlists.length) ? h : '<p class="empty">Nada encontrado. Tente outro nome.</p>' + h;
@@ -432,7 +488,7 @@ function renderFila() {
 
 function render() {
   delete view.dataset.show;
-  ({ inicio: renderInicio, busca: renderBusca, playlist: () => renderPlaylist(plId), biblioteca: () => { renderBiblioteca(); loadDownloads(); }, podcasts: renderPodcasts, fila: renderFila }[tab] || renderInicio)();
+  ({ inicio: renderInicio, busca: renderBusca, playlist: () => renderPlaylist(plId), biblioteca: () => { renderBiblioteca(); loadDownloads(); }, radios: renderRadios, podcasts: renderPodcasts, fila: renderFila }[tab] || renderInicio)();
   scrollTo(0, 0);
 }
 function setTabs() { const t = tab === 'playlist' ? 'biblioteca' : tab; document.querySelectorAll('.tabs button[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === t)); }
@@ -612,6 +668,7 @@ async function scPlay(i) {
 
 function playAudio(i, autoplay, note) {
   stopAll();
+  if (i.kind === 'radio' && autoplay) Radios.click(i);
   if (i.kind === 'episode') save('lastEp', i);
   if (dlUrl) { URL.revokeObjectURL(dlUrl); dlUrl = null; }
   audio.src = i.src;
@@ -659,7 +716,7 @@ function showPlayer(i) {
   $('#pSub').textContent = i.kind === 'preview' && !YT_KEY ? `${i.sub} · prévia 30s` : i.sub;
   $('#pFav').textContent = isFav(i.id) ? '♥' : '♡';
   $('#pFav').classList.toggle('on', isFav(i.id));
-  $('#ext').href = i.kind !== 'episode' ? extLinks(`${i.title} ${i.sub}`)[0][1] : (i.link || '#');
+  $('#ext').href = i.kind === 'radio' ? (i.link || '#') : i.kind !== 'episode' ? extLinks(`${i.title} ${i.sub}`)[0][1] : (i.link || '#');
   $('#ext').title = i.kind !== 'episode' ? 'Ouvir completa no Spotify' : 'Abrir no Apple Podcasts';
   ['back', 'fwd', 'rate'].forEach(b => $('#' + b).style.visibility = i.kind === 'episode' ? 'visible' : 'hidden');
   if ('mediaSession' in navigator) {
@@ -672,7 +729,7 @@ async function radioMore() {
   if (radioBusy) return false;
   radioBusy = true;
   try {
-    const seed = [...queue].reverse().find(i => i.kind !== 'episode');
+    const seed = [...queue].reverse().find(i => i.kind !== 'episode' && i.kind !== 'radio');
     if (!seed) return false;
     let aid = seed.aid;
     if (!aid) {                                   // YouTube/SoundCloud/Audius: acha o artista pelo nome
@@ -705,10 +762,11 @@ $('#rate').textContent = rate + '×';
 audio.addEventListener('play', () => $('#play').textContent = '⏸');
 audio.addEventListener('pause', () => $('#play').textContent = '▶');
 audio.addEventListener('ended', () => eng === 'audio' && go(1));
-audio.addEventListener('error', () => { $('#pSub').textContent = 'Não foi possível tocar este item. Pulando…'; setTimeout(() => go(1), 1500); });
+audio.addEventListener('error', () => { $('#pSub').textContent = cur()?.kind === 'radio' ? 'Rádio fora do ar agora. Pulando…' : 'Não foi possível tocar este item. Pulando…'; setTimeout(() => go(1), 1500); });
 let lastSave = 0;
 function tick(t, d) {
   $('#tCur').textContent = fmt(t);
+  if (cur()?.kind === 'radio') { $('#tDur').textContent = '● AO VIVO'; $('#seek').value = 1000; return; }
   $('#tDur').textContent = fmt(d);
   if (!seeking && d) $('#seek').value = t / d * 1000;
 }
@@ -724,6 +782,7 @@ let seeking = false;
 $('#seek').addEventListener('input', () => seeking = true);
 $('#seek').addEventListener('change', e => {
   const f = e.target.value / 1000;
+  if (cur()?.kind === 'radio') { seeking = false; e.target.value = 1000; return; }
   if (eng === 'yt') { const d = yt.getDuration?.() || 0; if (d) yt.seekTo(f * d, true); }
   else if (eng === 'sc') { if (scInfo.dur) sc.seekTo(f * scInfo.dur * 1000); }
   else { const d = audio.duration || 0; if (d) audio.currentTime = f * d; }
@@ -761,7 +820,7 @@ function toggleFav(i) {
 
 // ---------- Eventos ----------
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-play],[data-fav],[data-add],[data-scpaste],[data-dl],[data-dldel],[data-sugplay],[data-sugnext],[data-ytpl],[data-ytsave],[data-addq],[data-addpl],[data-pl],[data-plnew],[data-plrm],[data-plrename],[data-pldel],[data-shuffle],[data-sheetclose],[data-show],[data-filter],[data-recent],[data-artist],[data-playall],[data-chart],[data-genre],[data-topic],[data-follow],[data-clear],[data-tab]');
+  const t = e.target.closest('[data-play],[data-fav],[data-add],[data-rtag],[data-scpaste],[data-dl],[data-dldel],[data-sugplay],[data-sugnext],[data-ytpl],[data-ytsave],[data-addq],[data-addpl],[data-pl],[data-plnew],[data-plrm],[data-plrename],[data-pldel],[data-shuffle],[data-sheetclose],[data-show],[data-filter],[data-recent],[data-artist],[data-playall],[data-chart],[data-genre],[data-topic],[data-follow],[data-clear],[data-tab]');
   if (!t) return;
   const d = t.dataset;
   if (d.play) {
@@ -770,6 +829,9 @@ document.addEventListener('click', e => {
   } else if (d.fav) {
     toggleFav(cache[d.fav]); t.classList.toggle('on'); t.textContent = isFav(d.fav) ? '♥' : '♡';
     if (cur()?.id === d.fav) showPlayer(cur());
+  } else if (d.rtag !== undefined) {
+    rtag = d.rtag; rname = ''; $('#rq').value = '';
+    t.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === t)); loadRadios();
   } else if (d.scpaste !== undefined) {
     const go2 = txt => { const m = (txt || '').match(/https?:\/\/(?:www\.|m\.|on\.)?soundcloud\.com\/\S+/i); if (m) { $('#sq').value = m[0]; scSearch(m[0]); } else pasteSheet(); };
     if (navigator.clipboard?.readText) navigator.clipboard.readText().then(go2, () => pasteSheet()); else pasteSheet();
