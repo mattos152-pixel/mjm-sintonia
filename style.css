@@ -232,3 +232,9 @@ body{padding-bottom:calc(150px + env(safe-area-inset-bottom))}
 .player:not(.full) .pctl>#next{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;font-size:18px;color:var(--ink)}
 .player:not(.full) .pctl{display:flex;gap:4px;align-items:center}
 .player:not(.full) .ptop{padding-right:100px}
+
+/* v15: botão colar link do SoundCloud */
+.scpaste{display:flex;align-items:center;gap:12px;width:100%;margin-top:14px;padding:12px 14px;border-radius:16px;background:#2b1a12;border:1px solid #5a3220;text-align:left}
+.sclogo{width:40px;height:40px;flex:none;border-radius:10px;background:#ff5500;color:#fff;display:flex;align-items:center;justify-content:center;font-size:22px}
+.scpaste b{display:block;font-size:15px}
+.scpaste em{display:block;font-style:normal;font-size:13px;color:#e5b9a4}

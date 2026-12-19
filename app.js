@@ -298,6 +298,7 @@ function renderBusca() {
       <input id="sq" type="search" enterkeyhint="search" placeholder="Busque ou cole um link do SoundCloud" aria-label="Buscar" value="${esc(sq)}" autocomplete="off">
     </form>
     <div class="chips">${FILTERS.map(([k, n]) => `<button data-filter="${k}" class="${k === sfilter ? 'on' : ''}">${n}</button>`).join('')}</div>
+    <button class="scpaste" data-scpaste><span class="sclogo" aria-hidden="true">☁</span><span><b>Colar link do SoundCloud</b><em>Música, playlist ou set de DJ, completo e sem vídeo</em></span></button>
     <div id="sres">${sq ? '' : recent.length ? `<h2>Buscas recentes</h2><div class="chips wrap">${recent.map(r => `<button data-recent="${esc(r)}">${esc(r)}</button>`).join('')}</div>` : '<p class="empty">Busque qualquer música do Brasil e do mundo. Os sucessos tocam completos pelo YouTube.<br><br>Dica: cole um link do SoundCloud (música, playlist ou DJ) para tocar completo aqui.</p>'}</div>`;
   $('#sForm').addEventListener('submit', e => { e.preventDefault(); const q = $('#sq').value.trim(); if (q) { $('#sq').blur(); doSearch(q); } });
   if (sq) doSearch(sq); else setTimeout(() => $('#sq')?.focus(), 50);
@@ -334,6 +335,19 @@ async function doSearch(q) {
   h += `<h2>Ouvir “${esc(q)}” em outros apps</h2><div class="links">${extLinks(q).map(([n, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${n} ↗</a>`).join('')}</div>`;
   box.innerHTML = (best || artists.length || pods.length || yts.videos.length || yts.playlists.length) ? h : '<p class="empty">Nada encontrado. Tente outro nome.</p>' + h;
 }
+function pasteSheet() {
+  openSheet(`<h2 id="sheetT">Colar link do SoundCloud</h2>
+    <p class="muted">No app do SoundCloud: Compartilhar › Copiar link. Depois cole aqui.</p>
+    <form id="scForm" class="plform"><input id="scLink" inputmode="url" placeholder="https://soundcloud.com/..." aria-label="Link do SoundCloud"><button class="pall">Tocar</button></form>`);
+}
+document.addEventListener('submit', e => {
+  if (e.target.id !== 'scForm') return;
+  e.preventDefault();
+  const v = $('#scLink').value.trim(); closeSheet();
+  if (!SC_RE.test(v)) return toast('Isso não parece um link do SoundCloud');
+  if (tab !== 'busca') { tab = 'busca'; setTabs(); render(); }
+  $('#sq').value = v; scSearch(v);
+});
 async function scSearch(q) {
   const box = $('#sres'); if (!box) return;
   box.innerHTML = '<p class="empty">Abrindo link do SoundCloud…</p>';
@@ -719,7 +733,7 @@ function toggleFav(i) {
 
 // ---------- Eventos ----------
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-play],[data-fav],[data-add],[data-dl],[data-dldel],[data-sugplay],[data-sugnext],[data-ytpl],[data-ytsave],[data-addq],[data-addpl],[data-pl],[data-plnew],[data-plrm],[data-plrename],[data-pldel],[data-shuffle],[data-sheetclose],[data-show],[data-filter],[data-recent],[data-artist],[data-playall],[data-chart],[data-genre],[data-topic],[data-follow],[data-clear],[data-tab]');
+  const t = e.target.closest('[data-play],[data-fav],[data-add],[data-scpaste],[data-dl],[data-dldel],[data-sugplay],[data-sugnext],[data-ytpl],[data-ytsave],[data-addq],[data-addpl],[data-pl],[data-plnew],[data-plrm],[data-plrename],[data-pldel],[data-shuffle],[data-sheetclose],[data-show],[data-filter],[data-recent],[data-artist],[data-playall],[data-chart],[data-genre],[data-topic],[data-follow],[data-clear],[data-tab]');
   if (!t) return;
   const d = t.dataset;
   if (d.play) {
@@ -728,6 +742,9 @@ document.addEventListener('click', e => {
   } else if (d.fav) {
     toggleFav(cache[d.fav]); t.classList.toggle('on'); t.textContent = isFav(d.fav) ? '♥' : '♡';
     if (cur()?.id === d.fav) showPlayer(cur());
+  } else if (d.scpaste !== undefined) {
+    const go2 = txt => { const m = (txt || '').match(/https?:\/\/(?:www\.|m\.|on\.)?soundcloud\.com\/\S+/i); if (m) { $('#sq').value = m[0]; scSearch(m[0]); } else pasteSheet(); };
+    if (navigator.clipboard?.readText) navigator.clipboard.readText().then(go2, () => pasteSheet()); else pasteSheet();
   } else if (d.dl) {
     const i = cache[d.dl]; if (!i) return;
     if (DL.has(i.id)) {
