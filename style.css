@@ -194,3 +194,7 @@ body{padding-bottom:calc(150px + env(safe-area-inset-bottom))}
 .cover.wide{width:200px;height:113px}
 .card:has(.cover.wide){width:200px}
 .pl-badge{left:auto!important;right:6px;bottom:6px!important;width:auto!important;padding:2px 8px!important;font-size:11px!important;font-weight:700!important;border-radius:6px;background:#000c!important}
+
+/* v10: frase do momento */
+.brand{min-width:0;flex:1}
+.mood{display:block;max-width:100%;margin-top:3px;padding:0;text-align:left;font-size:14px;line-height:1.35;color:#cfc8e6;font-style:italic;min-height:20px}

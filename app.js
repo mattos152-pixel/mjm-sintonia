@@ -141,7 +141,7 @@ const POD_TOPICS = ['Notícias', 'Tecnologia', 'Humor', 'Negócios', 'Histórias
 let genre = '';
 
 let chart = 0;
-const hello = () => { const h = new Date().getHours(); return h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite'; };
+const hello = () => { const h = new Date().getHours(); return h >= 5 && h < 12 ? 'Bom dia' : h >= 12 && h < 18 ? 'Boa tarde' : 'Boa noite'; };
 const spotifyFor = c => c.spotify || 'https://open.spotify.com/search/' + encodeURIComponent(c.q) + '/playlists';
 function heroHTML(t) {
   return `<section class="hero">
@@ -706,8 +706,58 @@ document.addEventListener('submit', e => {
 addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#sheet').hidden) closeSheet(); });
 $('#pAdd').onclick = () => cur() && addSheet(cur());
 
+// ---------- Frase do momento ----------
+const FRASES = {
+  manha: [
+    'Café na mão e trilha sonora no ponto.',
+    'Hoje é dia de fazer acontecer.',
+    'Começa leve, termina gigante.',
+    'Um passo de cada vez, no ritmo certo.',
+    'Bom dia é música boa logo cedo.',
+    'Acorda o sorriso, o resto vem junto.',
+    'Novo dia, nova playlist, nova chance.',
+    'Quem planta cedo colhe refrão.',
+    'Seu melhor ainda está por vir.',
+    'Energia boa entra pelos ouvidos.'
+  ],
+  tarde: [
+    'Metade do dia feita. Segue no ritmo.',
+    'Respira fundo e aumenta o volume.',
+    'O cansaço passa, a conquista fica.',
+    'Uma música boa muda a tarde inteira.',
+    'Foco no que importa, som no talo.',
+    'Você está mais perto do que imagina.',
+    'Pausa pro café e pro refrão favorito.',
+    'Pequenos avanços também são vitória.',
+    'Bota uma pra animar e bora terminar.',
+    'Persistência é o hit que nunca sai de moda.'
+  ],
+  noite: [
+    'Missão cumprida. Agora é relaxar.',
+    'A noite pede uma trilha especial.',
+    'Descansa: amanhã tem mais.',
+    'Gratidão pelo dia, paz pra noite.',
+    'Desacelera e deixa a música cuidar.',
+    'Hoje valeu. Amanhã vale mais.',
+    'Luz baixa, som bom, mente leve.',
+    'Quem sonha alto dorme sorrindo.',
+    'Fecha o dia com sua música favorita.',
+    'Você foi longe hoje. Orgulho disso.'
+  ]
+};
+const periodo = () => { const h = new Date().getHours(); return h >= 5 && h < 12 ? 'manha' : h >= 12 && h < 18 ? 'tarde' : 'noite'; };
+let lastFrase = '';
+function novaFrase() {
+  const l = FRASES[periodo()].filter(f => f !== lastFrase);
+  lastFrase = l[Math.floor(Math.random() * l.length)];
+  $('#mood').textContent = lastFrase;
+}
+
 // ---------- Início ----------
 $('#hello').textContent = hello();
+novaFrase();
+$('#mood').onclick = novaFrase;
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { $('#hello').textContent = hello(); novaFrase(); } });
 if (cur()) playCurrent(false);
 render();
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
