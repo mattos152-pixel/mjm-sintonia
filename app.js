@@ -96,7 +96,7 @@ function jsonp(url, plain) {
     const clean = () => { clearTimeout(t); delete window[cb]; s.remove(); };
     const t = setTimeout(() => { clean(); rej(new Error('tempo esgotado')); }, 12000);
     window[cb] = d => { clean(); d && d.error ? rej(new Error(d.error.message || 'Deezer')) : res(d); };
-    s.onerror = () => { clean(); rej(new Error('Deezer indisponível')); };
+    s.onerror = () => { clean(); rej(new Error(/soundcloud/.test(url) ? 'o SoundCloud não liberou esse link' : 'Deezer indisponível')); };
     s.src = url + (url.includes('?') ? '&' : '?') + (plain ? '' : 'output=jsonp&') + 'callback=' + cb;
     document.head.appendChild(s);
   });
@@ -357,9 +357,9 @@ async function scSearch(q) {
     const saved = load('scSaved', []);
     if (!saved.some(x => x.id === i.id)) save('scSaved', [i, ...saved].slice(0, 30));
     box.innerHTML = `<h2>SoundCloud</h2>
-      <div class="best"><img src="${esc(i.art)}" alt=""><div class="t" data-play="${esc(i.id)}" data-list="search"><b>${esc(i.title)}</b><span>${esc(i.sub)}</span><em>Completa · SoundCloud</em></div>
+      <div class="best"><img src="${esc(i.art || 'icon-192.png')}" alt=""><div class="t" data-play="${esc(i.id)}" data-list="search"><b>${esc(i.title)}</b><span>${esc(i.sub)}</span><em>Completa · SoundCloud</em></div>
       <button class="big" data-play="${esc(i.id)}" data-list="search" aria-label="Tocar ${esc(i.title)}">▶</button></div>
-      <p class="muted">Salvo em Biblioteca › SoundCloud. Use o + para pôr numa playlist.</p>
+      <p class="muted">${i.guessed ? 'O SoundCloud não mandou os detalhes desse link. Toque no ▶: o nome e a capa aparecem quando começar a tocar. ' : ''}Salvo em Biblioteca › SoundCloud. Use o + para pôr numa playlist.</p>
       <ul class="list">${itemRow(i, 'search')}</ul>`;
   } catch (e) { box.innerHTML = fail(e); }
 }
@@ -546,12 +546,40 @@ function stopAll() {
 // ---------- SoundCloud (cole um link: música, playlist ou perfil) ----------
 const SC_RE = /^(https?:\/\/)?((www|m|on)\.)?soundcloud\.com\/\S+/i;
 const scUrl = u => (/^https?:/i.test(u) ? u : 'https://' + u).replace('//m.soundcloud.com', '//soundcloud.com').split('?')[0];
+function scGuess(url) {                          // nome provisório a partir do próprio link
+  const parts = new URL(url).pathname.split('/').filter(Boolean).map(p => decodeURIComponent(p));
+  const nice = t => t.replace(/^.*:/, '').replace(/[-_]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase()).trim();
+  const title = nice(parts[parts.length - 1] || 'SoundCloud');
+  const by = parts[0] === 'discover' ? 'SoundCloud · Descobrir' : nice(parts[0] || 'SoundCloud');
+  return { title, by };
+}
 async function scResolve(raw) {
   const url = scUrl(raw.trim());
-  const o = await jsonp(`https://soundcloud.com/oembed?format=js&url=${encodeURIComponent(url)}`, true);
-  if (!o || !o.title) throw new Error('link do SoundCloud não encontrado');
-  const [title, by] = o.title.split(/ by (?=[^]*$)/);
-  return { id: 'sc:' + url, kind: 'sc', title: title || o.title, sub: o.author_name || by || 'SoundCloud', art: o.thumbnail_url || '', src: url, link: url };
+  const base = { id: 'sc:' + url, kind: 'sc', src: url, link: url };
+  try {
+    const o = await jsonp(`https://soundcloud.com/oembed?format=js&url=${encodeURIComponent(url)}`, true);
+    if (o && o.title) {
+      const [title, by] = o.title.split(/ by (?=[^]*$)/);
+      return { ...base, title: title || o.title, sub: o.author_name || by || 'SoundCloud', art: o.thumbnail_url || '' };
+    }
+  } catch {}
+  const g = scGuess(url);                        // sem informações: toca mesmo assim, e o player completa nome e capa
+  return { ...base, title: g.title, sub: g.by, art: '', guessed: true };
+}
+function scMeta() {                               // atualiza nome/capa com o que está tocando no SoundCloud
+  sc.getCurrentSound(snd => {
+    const i = cur(); if (!snd || !i || i.kind !== 'sc') return;
+    const art = (snd.artwork_url || snd.user?.avatar_url || '').replace('-large', '-t500x500');
+    $('#pTitle').textContent = snd.title || i.title;
+    $('#pSub').textContent = (snd.user?.username || i.sub) + ' · SoundCloud';
+    if (art) $('#pArt').src = art;
+    if (i.guessed) {                              // guarda os dados certos para a Biblioteca
+      i.title = snd.title || i.title; i.sub = snd.user?.username || i.sub; i.art = art || i.art; i.guessed = false;
+      const sv = load('scSaved', []).map(x => x.id === i.id ? { ...x, title: i.title, sub: i.sub, art: i.art, guessed: false } : x);
+      save('scSaved', sv); persist();
+    }
+    if ('mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: snd.title || i.title, artist: snd.user?.username || i.sub, artwork: art ? [{ src: art, sizes: '500x500' }] : [] });
+  });
 }
 let scReady = null, sc = null, scFrame = null, scInfo = { pos: 0, dur: 0, playing: false };
 const loadSC = () => scReady ||= new Promise((res, rej) => {
@@ -570,7 +598,7 @@ async function scPlay(i) {
     sc = SC.Widget(scFrame);
     const E = SC.Widget.Events;
     sc.bind(E.READY, () => { if (eng === 'sc') sc.play(); });
-    sc.bind(E.PLAY, () => { if (eng !== 'sc') return; scInfo.playing = true; $('#play').textContent = '⏸'; sc.getDuration(d => scInfo.dur = d / 1000); });
+    sc.bind(E.PLAY, () => { if (eng !== 'sc') return; scInfo.playing = true; $('#play').textContent = '⏸'; sc.getDuration(d => scInfo.dur = d / 1000); scMeta(); });
     sc.bind(E.PAUSE, () => { if (eng === 'sc') { scInfo.playing = false; $('#play').textContent = '▶'; } });
     sc.bind(E.PLAY_PROGRESS, e => { if (eng !== 'sc') return; scInfo.pos = e.currentPosition / 1000; tick(scInfo.pos, scInfo.dur); });
     sc.bind(E.FINISH, () => {               // numa playlist do SoundCloud, só passa adiante na última faixa
