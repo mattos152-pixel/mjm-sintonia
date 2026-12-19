@@ -67,7 +67,7 @@ function jsonp(url, plain) {
 const DEEZER = 'https://api.deezer.com';
 const dzTrack = (t, n) => ({
   id: 'dz:' + t.id, kind: 'preview', rank: n + 1, title: t.title_short || t.title, sub: t.artist?.name || '',
-  art: t.album?.cover_big || t.album?.cover_medium || '', src: t.preview, dur: 30, full: t.duration, link: t.link
+  art: t.album?.cover_big || t.album?.cover_medium || '', src: t.preview, dur: 30, full: t.duration, link: t.link, aid: t.artist?.id
 });
 // "Top Brasil" (todos os gêneros) tem id fixo; os demais gêneros são achados por busca de playlist editorial.
 const CHARTS = [
@@ -155,6 +155,30 @@ function heroHTML(t) {
 const cardHTML = (t, list) => `<button class="card" data-play="${esc(t.id)}" data-list="${list}">
   <span class="cover"><img src="${esc(t.art)}" alt="" loading="lazy"><i>${t.rank ?? ''}</i></span>
   <b>${esc(t.title)}</b><span>${esc(t.sub)}</span></button>`;
+// ---------- Sugestão do momento (muda com manhã, tarde e noite) ----------
+const SUGESTOES = {
+  manha: ['Bom dia', 'Acústico', 'MPB leve', 'Café da manhã', 'Pop animado', 'Gospel'],
+  tarde: ['Foco', 'Sertanejo', 'Pagode', 'Hits do momento', 'Rock', 'Treino'],
+  noite: ['Relax', 'Romântica', 'Lo-fi', 'Barzinho', 'Jazz', 'Sertanejo apaixonado']
+};
+const PERIODO_NOME = { manha: 'da manhã', tarde: 'da tarde', noite: 'da noite' };
+let sugQ = '';
+async function loadSugestao() {
+  const box = $('#sug'); if (!box) return;
+  const per = periodo(), opts = SUGESTOES[per];
+  if (!sugQ || !opts.includes(sugQ)) sugQ = opts[Math.floor(Math.random() * opts.length)];
+  const q = sugQ;
+  try {
+    const r = await jsonp(`${DEEZER}/search/playlist?q=${encodeURIComponent(q)}&limit=10`);
+    const p = (r.data || []).find(p => /deezer/i.test(p.user?.name || '') && p.nb_tracks > 10) || (r.data || [])[0];
+    if (!p || !$('#sug') || q !== sugQ) return;
+    $('#sug').innerHTML = `<img src="${esc(p.picture_medium)}" alt="">
+      <div class="sug-t"><span>Sugestão ${PERIODO_NOME[per]}</span><b>${esc(p.title)}</b><em>${p.nb_tracks} músicas</em></div>
+      <button class="big" data-sugplay="${p.id}" aria-label="Tocar ${esc(p.title)}">▶</button>
+      <button class="ico" data-sugnext aria-label="Outra sugestão">↻</button>`;
+  } catch { $('#sug')?.remove(); }
+}
+
 function continueHTML() {
   const ep = load('lastEp', null); if (!ep) return '';
   const pos = load('pos', {})[ep.id] || 0, d = ep.dur || 0;
@@ -174,6 +198,7 @@ async function renderInicio() {
     <div class="hrow"><h2>Mais tocadas</h2><button class="lnk" data-playall="top">Tocar tudo</button></div>
     <div id="top" class="row"><p class="empty">Carregando ${esc(c.name)}…</p></div>
     <a class="spot" href="${esc(spotifyFor(c))}" target="_blank" rel="noopener">Ouvir no Spotify com a tela bloqueada ↗</a>
+    <div id="sug" class="sug"><p class="muted">Escolhendo uma sugestão…</p></div>
     ${continueHTML()}
     <div class="hrow"><h2>Independentes · completas</h2><button class="lnk" data-playall="trend">Tocar tudo</button></div>
     <div class="chips">${GENRES.map(g => `<button data-genre="${esc(g)}" class="${g === genre ? 'on' : ''}">${g || 'Tudo'}</button>`).join('')}</div>
@@ -185,6 +210,7 @@ async function renderInicio() {
     $('#top').innerHTML = r.slice(1).map(t => cardHTML(t, 'top')).join('');
   }).catch(e => { if (CHARTS[chart] === c) { $('#hero').remove(); $('#top').innerHTML = fail(e); } });
   loadTrend();
+  loadSugestao();
 }
 async function loadTrend() {
   const g = genre;
@@ -543,7 +569,39 @@ function showPlayer(i) {
     navigator.mediaSession.metadata = new MediaMetadata({ title: i.title, artist: i.sub, artwork: i.art ? [{ src: i.art, sizes: '480x480' }] : [] });
   }
 }
-const go = d => { if (idx + d >= 0 && idx + d < queue.length) { idx += d; persist(); playCurrent(); } };
+let radio = load('radio', true);   // rádio automática: ao acabar a fila, continua com músicas parecidas
+let radioBusy = false;
+async function radioMore() {
+  if (radioBusy) return false;
+  radioBusy = true;
+  try {
+    const seed = [...queue].reverse().find(i => i.kind !== 'episode');
+    if (!seed) return false;
+    let aid = seed.aid;
+    if (!aid) {                                   // YouTube/SoundCloud/Audius: acha o artista pelo nome
+      const q = seed.kind === 'ytv' ? seed.title.replace(/\(.*?\)|\[.*?\]|official|video|clipe|ao vivo|lyric[s]?/gi, ' ') : `${seed.title} ${seed.sub}`;
+      const r = await jsonp(`${DEEZER}/search?q=${encodeURIComponent(q.trim())}&limit=1`);
+      aid = r.data?.[0]?.artist?.id;
+    }
+    if (!aid) return false;
+    const r = await jsonp(`${DEEZER}/artist/${aid}/radio?limit=40`);
+    const have = new Set(queue.map(i => i.id));
+    const add = (r.data || []).filter(t => t.preview && !have.has('dz:' + t.id)).slice(0, 20).map((t, n) => ({ ...dzTrack(t, n), rank: null, radio: true }));
+    if (!add.length) return false;
+    queue.push(...remember(add)); persist();
+    return true;
+  } catch { return false; } finally { radioBusy = false; }
+}
+const go = async d => {
+  if (d > 0 && idx + d >= queue.length && radio) {
+    $('#pSub').textContent = 'Buscando músicas parecidas…';
+    if (await radioMore()) toast('Rádio: mais músicas parecidas na fila');
+  }
+  if (idx + d >= 0 && idx + d < queue.length) { idx += d; persist(); playCurrent(); }
+};
+function setRadioBtn() { const b = $('#radio'); b.classList.toggle('on', radio); b.setAttribute('aria-pressed', radio); b.title = radio ? 'Rádio automática ligada' : 'Rádio automática desligada'; }
+$('#radio').onclick = () => { radio = !radio; save('radio', radio); setRadioBtn(); toast(radio ? 'Rádio automática ligada: ao acabar, toca músicas parecidas' : 'Rádio automática desligada'); };
+setRadioBtn();
 let rate = load('rate', 1);
 $('#rate').textContent = rate + '×';
 
@@ -606,7 +664,7 @@ function toggleFav(i) {
 
 // ---------- Eventos ----------
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-play],[data-fav],[data-add],[data-ytpl],[data-ytsave],[data-addq],[data-addpl],[data-pl],[data-plnew],[data-plrm],[data-plrename],[data-pldel],[data-shuffle],[data-sheetclose],[data-show],[data-filter],[data-recent],[data-artist],[data-playall],[data-chart],[data-genre],[data-topic],[data-follow],[data-clear],[data-tab]');
+  const t = e.target.closest('[data-play],[data-fav],[data-add],[data-sugplay],[data-sugnext],[data-ytpl],[data-ytsave],[data-addq],[data-addpl],[data-pl],[data-plnew],[data-plrm],[data-plrename],[data-pldel],[data-shuffle],[data-sheetclose],[data-show],[data-filter],[data-recent],[data-artist],[data-playall],[data-chart],[data-genre],[data-topic],[data-follow],[data-clear],[data-tab]');
   if (!t) return;
   const d = t.dataset;
   if (d.play) {
@@ -615,6 +673,14 @@ document.addEventListener('click', e => {
   } else if (d.fav) {
     toggleFav(cache[d.fav]); t.classList.toggle('on'); t.textContent = isFav(d.fav) ? '♥' : '♡';
     if (cur()?.id === d.fav) showPlayer(cur());
+  } else if (d.sugplay) {
+    jsonp(`${DEEZER}/playlist/${d.sugplay}/tracks?limit=60`).then(r => {
+      const items = remember((r.data || []).filter(t => t.preview).map((t, n) => ({ ...dzTrack(t, n), rank: null })));
+      for (let k = items.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [items[k], items[j]] = [items[j], items[k]]; }
+      if (items.length) { setQueue(items, 0); openFull(true); }
+    }).catch(() => toast('Não consegui abrir a sugestão'));
+  } else if (d.sugnext !== undefined) {
+    const opts = SUGESTOES[periodo()].filter(x => x !== sugQ); sugQ = opts[Math.floor(Math.random() * opts.length)]; loadSugestao();
   } else if (d.ytpl) {
     renderYtPlaylist(d.ytpl, d.name); scrollTo(0, 0);
   } else if (d.ytsave !== undefined) {

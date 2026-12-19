@@ -198,3 +198,13 @@ body{padding-bottom:calc(150px + env(safe-area-inset-bottom))}
 /* v10: frase do momento */
 .brand{min-width:0;flex:1}
 .mood{display:block;max-width:100%;margin-top:3px;padding:0;text-align:left;font-size:14px;line-height:1.35;color:#cfc8e6;font-style:italic;min-height:20px}
+
+/* v11: sugestão do momento + rádio automática */
+.sug{display:flex;align-items:center;gap:12px;background:linear-gradient(90deg,#2a1f45,#1e1a2b);border-radius:18px;padding:12px;margin-top:22px}
+.sug img{width:64px;height:64px;border-radius:12px;object-fit:cover;flex:none}
+.sug-t{flex:1;display:flex;flex-direction:column;min-width:0}
+.sug-t span{font-size:12px;color:var(--acc);font-weight:600}
+.sug-t b{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sug-t em{font-style:normal;font-size:12px;color:var(--mute)}
+#radio{font-size:20px}
+#radio.on{color:var(--acc)}
