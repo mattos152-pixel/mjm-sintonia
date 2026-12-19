@@ -5,7 +5,7 @@ const APP = 'sintonia_app';
 const AUDIUS = 'https://api.audius.co/v1';
 const ITUNES = 'https://itunes.apple.com';
 const $ = s => document.querySelector(s);
-const view = $('#view'), audio = $('#audio');
+const view = $('#view'), audio = $('#audio'), player = $('#player');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt = s => { s = Math.floor(s || 0); const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = String(s%60).padStart(2,'0'); return h ? `${h}:${String(m).padStart(2,'0')}:${x}` : `${m}:${x}`; };
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
@@ -113,7 +113,7 @@ function itemRow(i, list) {
   const now = cur()?.id === i.id ? ' now' : '';
   const meta = i.kind === 'episode'
     ? [i.date ? new Date(i.date).toLocaleDateString('pt-BR') : '', i.dur ? fmt(i.dur) : ''].filter(Boolean).join(' · ')
-    : i.kind === 'preview' ? [i.sub, 'prévia 30s'].filter(Boolean).join(' · ')
+    : i.kind === 'preview' ? [i.sub, YT_KEY ? (i.full ? fmt(i.full) : '') : 'prévia 30s'].filter(Boolean).join(' · ')
     : [i.sub, i.dur ? fmt(i.dur) : ''].filter(Boolean).join(' · ');
   return `<li class="item${now}">
     ${list !== 'queue' && list !== 'favs' && i.rank ? `<span class="rank">${i.rank}</span>` : ''}
@@ -142,7 +142,7 @@ async function renderInicio() {
   view.innerHTML = `
     <div class="hrow"><h2>Mais tocadas no Brasil</h2><button class="pall" data-playall="top">▶ Tocar tudo</button></div>
     <div class="chips">${CHARTS.map((x, n) => `<button data-chart="${n}" class="${n === chart ? 'on' : ''}">${esc(x.name)}</button>`).join('')}</div>
-    <p class="muted">${chart === 0 ? 'Todos os gêneros. ' : ''}Toque para ouvir uma prévia de 30s. Use ↗ no player para ouvir a música completa no Spotify.</p>
+    <p class="muted">${chart === 0 ? 'Todos os gêneros. ' : ''}${YT_KEY ? 'Músicas completas pelo YouTube, com o clipe no player.' : 'Toque para ouvir uma prévia de 30s. Use ↗ no player para ouvir a música completa no Spotify.'}</p>
     <div id="top"><p class="empty">Carregando ${esc(c.name)}…</p></div>
     <div class="hrow"><h2>Independentes em alta · completas</h2><button class="pall" data-playall="trend">▶ Tocar tudo</button></div>
     <div class="chips">${GENRES.map(g => `<button data-genre="${esc(g)}" class="${g === genre ? 'on' : ''}">${g || 'Tudo'}</button>`).join('')}</div>
@@ -212,21 +212,90 @@ function setTabs() { document.querySelectorAll('.tabs button').forEach(b => b.cl
 function setQueue(items, start) { queue = items.slice(); idx = start; persist(); playCurrent(); }
 function persist() { save('queue', queue); save('idx', idx); }
 
-function playCurrent(autoplay = true) {
-  const i = cur(); if (!i) return;
+// ---------- YouTube (música completa das paradas) ----------
+const YT_KEY = (window.MJM_CONFIG || {}).youtubeKey || '';
+let ytReady = null, yt = null, eng = 'audio', ytTimer = 0;
+const loadYT = () => ytReady ||= new Promise(res => {
+  window.onYouTubeIframeAPIReady = res;
+  const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api'; document.head.appendChild(s);
+});
+async function ytFind(i) {
+  const map = load('ytmap', {});
+  if (map[i.id]) return map[i.id];
+  const q = `${i.title} ${i.sub}`;
+  const j = await getJSON(`https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&videoCategoryId=10&regionCode=BR&maxResults=1&q=${encodeURIComponent(q)}&key=${YT_KEY}`);
+  const v = j.items?.[0]?.id?.videoId;
+  if (!v) throw new Error('não encontrado no YouTube');
+  map[i.id] = v; save('ytmap', map);
+  return v;
+}
+async function ytPlay(vid) {
+  await loadYT();
+  eng = 'yt'; player.classList.add('video'); document.body.classList.add('vid');
+  if (!yt) {
+    yt = await new Promise(res => {
+      const p = new YT.Player('yt', {
+        width: '100%', height: '100%', videoId: vid,
+        playerVars: { autoplay: 1, playsinline: 1, rel: 0 },
+        events: { onReady: () => res(p), onStateChange: ytState, onError: ytErr }
+      });
+    });
+    yt.playVideo();
+  } else yt.loadVideoById(vid);
+  clearInterval(ytTimer);
+  ytTimer = setInterval(() => eng === 'yt' && tick(yt.getCurrentTime?.() || 0, yt.getDuration?.() || 0), 500);
+}
+function ytState(e) {
+  if (eng !== 'yt') return;
+  if (e.data === 0) go(1);                       // terminou: próxima
+  $('#play').textContent = e.data === 1 ? '⏸' : '▶';
+}
+function ytErr() {                               // vídeo bloqueado para incorporar: toca a prévia
+  const i = cur(); if (!i || eng !== 'yt') return;
+  const m = load('ytmap', {}); delete m[i.id]; save('ytmap', m);
+  playAudio(i, true, `${i.sub} · vídeo indisponível, prévia 30s`);
+}
+function stopAll() {
+  audio.pause();
+  if (yt?.stopVideo) yt.stopVideo();
+  clearInterval(ytTimer);
+  eng = 'audio'; player.classList.remove('video'); document.body.classList.remove('vid');
+}
+
+function playAudio(i, autoplay, note) {
+  stopAll();
   audio.src = i.src;
   const pos = load('pos', {})[i.id];
   if (pos && i.kind === 'episode') audio.currentTime = pos;   // retoma episódios de onde parou
   audio.playbackRate = i.kind === 'episode' ? rate : 1;
   if (autoplay) audio.play().catch(() => {});
+  if (note) $('#pSub').textContent = note;
+}
+async function playCurrent(autoplay = true) {
+  const i = cur(); if (!i) return;
   showPlayer(i);
   document.querySelectorAll('.item').forEach(li => li.classList.toggle('now', li.querySelector('[data-play]')?.dataset.play === i.id));
+  if (i.kind === 'preview' && YT_KEY && !autoplay) return;  // ao abrir o app, espera o play
+  if (i.kind === 'preview' && YT_KEY) {
+    stopAll();
+    $('#pSub').textContent = `${i.sub} · buscando no YouTube…`;
+    try {
+      const vid = await ytFind(i);
+      if (cur() !== i) return;                   // usuário já trocou de música
+      $('#pSub').textContent = `${i.sub} · YouTube`;
+      return ytPlay(vid);
+    } catch (e) {
+      if (cur() !== i) return;
+      return playAudio(i, true, `${i.sub} · YouTube indisponível, prévia 30s`);
+    }
+  }
+  playAudio(i, autoplay);
 }
 function showPlayer(i) {
   $('#player').hidden = false;
   $('#pArt').src = i.art || 'icon.svg';
   $('#pTitle').textContent = i.title;
-  $('#pSub').textContent = i.kind === 'preview' ? `${i.sub} · prévia 30s` : i.sub;
+  $('#pSub').textContent = i.kind === 'preview' && !YT_KEY ? `${i.sub} · prévia 30s` : i.sub;
   $('#pFav').textContent = isFav(i.id) ? '♥' : '♡';
   $('#pFav').classList.toggle('on', isFav(i.id));
   $('#ext').href = i.kind !== 'episode' ? extLinks(`${i.title} ${i.sub}`)[0][1] : (i.link || '#');
@@ -242,14 +311,17 @@ $('#rate').textContent = rate + '×';
 
 audio.addEventListener('play', () => $('#play').textContent = '⏸');
 audio.addEventListener('pause', () => $('#play').textContent = '▶');
-audio.addEventListener('ended', () => go(1));
+audio.addEventListener('ended', () => eng === 'audio' && go(1));
 audio.addEventListener('error', () => { $('#pSub').textContent = 'Não foi possível tocar este item. Pulando…'; setTimeout(() => go(1), 1500); });
 let lastSave = 0;
-audio.addEventListener('timeupdate', () => {
-  const d = audio.duration || cur()?.dur || 0;
-  $('#tCur').textContent = fmt(audio.currentTime);
+function tick(t, d) {
+  $('#tCur').textContent = fmt(t);
   $('#tDur').textContent = fmt(d);
-  if (!seeking && d) $('#seek').value = audio.currentTime / d * 1000;
+  if (!seeking && d) $('#seek').value = t / d * 1000;
+}
+audio.addEventListener('timeupdate', () => {
+  if (eng !== 'audio') return;
+  tick(audio.currentTime, audio.duration || cur()?.dur || 0);
   const i = cur();
   if (i?.kind === 'episode' && Date.now() - lastSave > 5000) {
     lastSave = Date.now(); const p = load('pos', {}); p[i.id] = audio.currentTime; save('pos', p);
@@ -257,9 +329,21 @@ audio.addEventListener('timeupdate', () => {
 });
 let seeking = false;
 $('#seek').addEventListener('input', () => seeking = true);
-$('#seek').addEventListener('change', e => { const d = audio.duration || 0; if (d) audio.currentTime = e.target.value / 1000 * d; seeking = false; });
-$('#play').onclick = () => audio.paused ? audio.play().catch(() => {}) : audio.pause();
-$('#prev').onclick = () => audio.currentTime > 5 ? audio.currentTime = 0 : go(-1);
+$('#seek').addEventListener('change', e => {
+  const f = e.target.value / 1000;
+  if (eng === 'yt') { const d = yt.getDuration?.() || 0; if (d) yt.seekTo(f * d, true); }
+  else { const d = audio.duration || 0; if (d) audio.currentTime = f * d; }
+  seeking = false;
+});
+$('#play').onclick = () => {
+  if (eng === 'yt') return yt.getPlayerState?.() === 1 ? yt.pauseVideo() : yt.playVideo();
+  if (!audio.src && cur()) return playCurrent();
+  audio.paused ? audio.play().catch(() => {}) : audio.pause();
+};
+$('#prev').onclick = () => {
+  const t = eng === 'yt' ? (yt.getCurrentTime?.() || 0) : audio.currentTime;
+  if (t > 5) eng === 'yt' ? yt.seekTo(0, true) : audio.currentTime = 0; else go(-1);
+};
 $('#next').onclick = () => go(1);
 $('#back').onclick = () => audio.currentTime = Math.max(0, audio.currentTime - 15);
 $('#fwd').onclick = () => audio.currentTime += 30;
@@ -322,7 +406,6 @@ document.addEventListener('click', e => {
 $('#searchForm').addEventListener('submit', e => { e.preventDefault(); const q = $('#q').value.trim(); if (q) { $('#q').blur(); renderSearch(q); } });
 
 // ---------- Player em tela cheia ----------
-const player = $('#player');
 function openFull(on) {
   player.classList.toggle('full', on);
   document.body.classList.toggle('noscroll', on);
