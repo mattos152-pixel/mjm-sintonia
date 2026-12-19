@@ -32,6 +32,7 @@
   <div class="ptop">
     <img id="pArt" alt="">
     <div class="pinfo"><b id="pTitle"></b><span id="pSub"></span></div>
+    <button id="pAdd" class="ico" aria-label="Adicionar a uma playlist">+</button>
     <button id="pFav" class="ico" aria-label="Favoritar">♡</button>
   </div>
   <div id="ytBox" class="ytbox"><div id="yt"></div></div>
@@ -47,6 +48,8 @@
     <a id="ext" class="sm" target="_blank" rel="noopener" aria-label="Abrir em outra plataforma">↗</a>
   </div>
 </section>
+
+<div id="sheet" class="sheet" hidden><div class="sheet-bg" data-sheetclose></div><div class="sheet-box" role="dialog" aria-modal="true" aria-labelledby="sheetT"><div id="sheetBody"></div></div></div>
 
 <audio id="audio" preload="metadata"></audio>
 <script src="config.js"></script>

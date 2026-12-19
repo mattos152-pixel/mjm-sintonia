@@ -16,6 +16,8 @@ let favs = load('favs', []);          // itens favoritados (músicas e episódio
 let subs = load('subs', []);          // podcasts seguidos
 let queue = load('queue', []);        // fila de reprodução
 let idx = load('idx', -1);
+let pls = load('playlists', []);       // [{id, name, items:[...]}]
+let plId = null;                       // playlist aberta
 let tab = 'inicio';
 let cache = {};                        // itens renderizados, por id
 
@@ -120,7 +122,7 @@ function itemRow(i, list) {
     <img src="${esc(i.art)}" alt="" loading="lazy">
     <div class="t" data-play="${esc(i.id)}" data-list="${esc(list)}"><b>${esc(i.title)}</b><span>${esc(meta)}</span></div>
     <button class="ico${isFav(i.id) ? ' on' : ''}" data-fav="${esc(i.id)}" aria-label="Favoritar">${isFav(i.id) ? '♥' : '♡'}</button>
-    <button class="ico" data-add="${esc(i.id)}" aria-label="Adicionar à fila">+</button>
+    ${list === 'pl' ? `<button class="ico" data-plrm="${esc(i.id)}" aria-label="Tirar da playlist">✕</button>` : `<button class="ico" data-add="${esc(i.id)}" aria-label="Adicionar à playlist ou fila">+</button>`}
   </li>`;
 }
 const lists = {};
@@ -269,8 +271,50 @@ async function renderArtist(id, name) {
   } catch (e) { view.innerHTML = fail(e); }
 }
 
+// ---------- Playlists ----------
+const savePls = () => save('playlists', pls);
+const getPl = id => pls.find(p => p.id === id);
+const plCover = p => p.items.find(i => i.art)?.art || 'icon.svg';
+function newPl(name, first) {
+  const p = { id: 'pl' + Date.now().toString(36), name: name.trim() || 'Minha playlist', items: first ? [first] : [] };
+  pls.unshift(p); savePls(); return p;
+}
+function addToPl(p, item) {
+  if (!item) return false;
+  if (p.items.some(i => i.id === item.id)) return false;
+  p.items.push(item); savePls(); return true;
+}
+function openSheet(html) { $('#sheetBody').innerHTML = html; $('#sheet').hidden = false; setTimeout(() => $('#sheetBody input')?.focus(), 60); }
+function closeSheet() { $('#sheet').hidden = true; $('#sheetBody').innerHTML = ''; }
+let addItem = null, nameOk = null;
+function addSheet(item) {
+  addItem = item; nameOk = null;
+  openSheet(`<h2 id="sheetT">Adicionar “${esc(item.title)}”</h2>
+    <button class="opt" data-addq>Tocar em seguida <span>fila</span></button>
+    ${pls.map(p => `<button class="opt" data-addpl="${esc(p.id)}"><img src="${esc(plCover(p))}" alt="">${esc(p.name)} <span>${p.items.length}</span></button>`).join('')}
+    <form id="plForm" class="plform"><input id="plName" maxlength="40" placeholder="Nova playlist" aria-label="Nome da nova playlist"><button class="pall">Criar</button></form>`);
+}
+function nameSheet(title, value, onOk) {
+  openSheet(`<h2 id="sheetT">${esc(title)}</h2><form id="plForm" class="plform"><input id="plName" maxlength="40" value="${esc(value)}" aria-label="Nome da playlist"><button class="pall">Salvar</button></form>`);
+  nameOk = onOk;
+}
+function toast(msg) { const t = $('#toast') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'toast' })); t.textContent = msg; t.className = 'show'; clearTimeout(toast.t); toast.t = setTimeout(() => t.className = '', 1800); }
+function renderPlaylist(id) {
+  const p = getPl(id); if (!p) { tab = 'biblioteca'; return render(); }
+  plId = id; tab = 'playlist';
+  view.innerHTML = `<button class="lnk back" data-tab="biblioteca">‹ Biblioteca</button>
+    <div class="plhead"><img src="${esc(plCover(p))}" alt=""><div><h2>${esc(p.name)}</h2><span class="muted">${p.items.length} ${p.items.length === 1 ? 'música' : 'músicas'}</span></div></div>
+    <div class="links">
+      ${p.items.length ? '<button class="pall" data-playall="pl">▶ Tocar</button><button class="chipb" data-shuffle="pl">⤮ Aleatório</button>' : ''}
+      <button class="chipb" data-plrename>Renomear</button><button class="chipb" data-pldel>Excluir</button>
+    </div>
+    ${p.items.length ? listHTML('pl', p.items) : '<p class="empty">Playlist vazia. Toque no + ao lado de qualquer música para adicionar aqui.</p>'}`;
+}
+
 function renderBiblioteca() {
-  view.innerHTML = `${queue.length ? `<div class="hrow"><h2>Tocando agora · fila</h2><a href="#" class="lnk" data-clear>Limpar</a></div><ul class="list">${(lists.queue = remember(queue).map(i => i.id), queue.slice(Math.max(0, idx), idx + 6).map(i => itemRow(i, 'queue')).join(''))}</ul>` : ''}<div class="hrow"><h2>Favoritos</h2>${favs.length ? '<button class="pall" data-playall="favs">▶ Tocar tudo</button>' : ''}</div>${listHTML('favs', favs)}
+  view.innerHTML = `${queue.length ? `<div class="hrow"><h2>Tocando agora · fila</h2><a href="#" class="lnk" data-clear>Limpar</a></div><ul class="list">${(lists.queue = remember(queue).map(i => i.id), queue.slice(Math.max(0, idx), idx + 6).map(i => itemRow(i, 'queue')).join(''))}</ul>` : ''}<div class="hrow"><h2>Minhas playlists</h2><button class="lnk" data-plnew>+ Nova</button></div>
+    ${pls.length ? `<div class="row">${pls.map(p => `<button class="card" data-pl="${esc(p.id)}"><span class="cover"><img src="${esc(plCover(p))}" alt="" loading="lazy"></span><b>${esc(p.name)}</b><span>${p.items.length} músicas</span></button>`).join('')}</div>` : '<p class="muted">Crie sua primeira playlist com o + ao lado de qualquer música.</p>'}
+    <div class="hrow"><h2>Favoritos</h2>${favs.length ? '<button class="pall" data-playall="favs">▶ Tocar tudo</button>' : ''}</div>${listHTML('favs', favs)}
     ${subs.length ? `<h2>Podcasts seguidos</h2><div class="row">${subs.map(showTile).join('')}</div>` : ''}`;
 }
 function renderFila() {
@@ -279,10 +323,10 @@ function renderFila() {
 
 function render() {
   delete view.dataset.show;
-  ({ inicio: renderInicio, busca: renderBusca, podcasts: renderPodcasts, biblioteca: renderBiblioteca, fila: renderFila }[tab] || renderInicio)();
+  ({ inicio: renderInicio, busca: renderBusca, playlist: () => renderPlaylist(plId), podcasts: renderPodcasts, biblioteca: renderBiblioteca, fila: renderFila }[tab] || renderInicio)();
   scrollTo(0, 0);
 }
-function setTabs() { document.querySelectorAll('.tabs button[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab)); }
+function setTabs() { const t = tab === 'playlist' ? 'biblioteca' : tab; document.querySelectorAll('.tabs button[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === t)); }
 
 // ---------- Player ----------
 function setQueue(items, start) { queue = items.slice(); idx = start; persist(); playCurrent(); }
@@ -442,7 +486,7 @@ function toggleFav(i) {
 
 // ---------- Eventos ----------
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-play],[data-fav],[data-add],[data-show],[data-filter],[data-recent],[data-artist],[data-playall],[data-chart],[data-genre],[data-topic],[data-follow],[data-clear],[data-tab]');
+  const t = e.target.closest('[data-play],[data-fav],[data-add],[data-addq],[data-addpl],[data-pl],[data-plnew],[data-plrm],[data-plrename],[data-pldel],[data-shuffle],[data-sheetclose],[data-show],[data-filter],[data-recent],[data-artist],[data-playall],[data-chart],[data-genre],[data-topic],[data-follow],[data-clear],[data-tab]');
   if (!t) return;
   const d = t.dataset;
   if (d.play) {
@@ -452,8 +496,31 @@ document.addEventListener('click', e => {
     toggleFav(cache[d.fav]); t.classList.toggle('on'); t.textContent = isFav(d.fav) ? '♥' : '♡';
     if (cur()?.id === d.fav) showPlayer(cur());
   } else if (d.add) {
-    queue.push(cache[d.add]); if (idx < 0) { idx = 0; playCurrent(); } persist();
-    t.textContent = '✓'; setTimeout(() => t.textContent = '+', 1200);
+    if (cache[d.add]) addSheet(cache[d.add]);
+  } else if (d.addq !== undefined) {
+    if (addItem) { queue.splice(idx + 1, 0, addItem); if (idx < 0) { idx = 0; playCurrent(); } persist(); }
+    closeSheet(); toast('Vai tocar em seguida');
+  } else if (d.addpl) {
+    const p = getPl(d.addpl); const ok = p && addToPl(p, addItem);
+    closeSheet(); toast(ok ? `Adicionada a ${p.name}` : 'Já está nessa playlist');
+  } else if (d.sheetclose !== undefined) {
+    closeSheet();
+  } else if (d.plnew !== undefined) {
+    addItem = null; nameSheet('Nova playlist', '', n => { const p = newPl(n); renderPlaylist(p.id); });
+  } else if (d.pl) {
+    renderPlaylist(d.pl); setTabs(); scrollTo(0, 0);
+  } else if (d.plrm) {
+    const p = getPl(plId); if (p) { p.items = p.items.filter(i => i.id !== d.plrm); savePls(); renderPlaylist(plId); }
+  } else if (d.plrename !== undefined) {
+    const p = getPl(plId); if (p) nameSheet('Renomear playlist', p.name, n => { p.name = n.trim() || p.name; savePls(); renderPlaylist(p.id); });
+  } else if (d.pldel !== undefined) {
+    const p = getPl(plId);
+    if (p) openSheet(`<h2 id="sheetT">Excluir “${esc(p.name)}”?</h2><p class="muted">As músicas continuam no app. Só a playlist é apagada.</p>
+      <div class="links"><button class="pall danger" data-plconfirm>Excluir</button><button class="chipb" data-sheetclose>Cancelar</button></div>`);
+  } else if (d.shuffle) {
+    const items = (lists[d.shuffle] || []).map(id => cache[id]).filter(Boolean);
+    for (let k = items.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [items[k], items[j]] = [items[j], items[k]]; }
+    if (items.length) { setQueue(items, 0); openFull(true); }
   } else if (d.show) {
     renderShow(d.show); scrollTo(0, 0);
   } else if (d.filter) {
@@ -497,6 +564,22 @@ $('.ptop img').addEventListener('click', () => openFull(true));
 $('.pinfo').addEventListener('click', () => openFull(!player.classList.contains('full')));
 $('#pClose').onclick = () => openFull(false);
 addEventListener('keydown', e => { if (e.key === 'Escape') openFull(false); });
+
+document.addEventListener('click', e => {
+  if (!e.target.closest('[data-plconfirm]')) return;
+  pls = pls.filter(p => p.id !== plId); savePls(); closeSheet(); tab = 'biblioteca'; setTabs(); render(); toast('Playlist excluída');
+});
+document.addEventListener('submit', e => {
+  if (e.target.id !== 'plForm') return;
+  e.preventDefault();
+  const n = $('#plName').value;
+  if (nameOk) { const f = nameOk; nameOk = null; closeSheet(); return f(n); }
+  if (!n.trim()) return;
+  const p = newPl(n, addItem); closeSheet(); toast(`Criada: ${p.name}`);
+  if (tab === 'biblioteca') render();
+});
+addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#sheet').hidden) closeSheet(); });
+$('#pAdd').onclick = () => cur() && addSheet(cur());
 
 // ---------- Início ----------
 $('#hello').textContent = hello();
