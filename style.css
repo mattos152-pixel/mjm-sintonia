@@ -61,3 +61,20 @@ h2{font-size:20px;margin:22px 0 10px}
 .item:nth-child(-n+3) .rank{color:var(--acc)}
 .top h1{font-size:22px;white-space:nowrap}
 #ext{color:var(--ink);font-size:18px}
+
+/* v3: tocar tudo + player em tela cheia */
+.hrow{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.pall{padding:8px 14px;min-height:40px;border-radius:999px;background:var(--acc);color:#fff;font-weight:600;font-size:14px}
+.pinfo,.ptop img{cursor:pointer}
+.close{display:none;position:absolute;top:calc(10px + env(safe-area-inset-top));left:10px;font-size:26px;color:var(--ink)}
+body.noscroll{overflow:hidden}
+.player.full{inset:0;left:0;right:0;bottom:0;max-width:none;border-radius:0;z-index:20;display:flex;flex-direction:column;justify-content:center;padding:calc(56px + env(safe-area-inset-top)) 24px calc(30px + env(safe-area-inset-bottom));background:linear-gradient(180deg,#3a1d52,#12101a 75%)}
+.player.full .close{display:block}
+.player.full .ptop{flex-direction:column;align-items:stretch;text-align:center;gap:18px}
+.player.full .ptop img{width:min(82vw,380px);height:min(82vw,380px);border-radius:22px;margin:0 auto;box-shadow:0 20px 50px #0009}
+.player.full .pinfo b{font-size:22px;white-space:normal}
+.player.full .pinfo span{font-size:16px;white-space:normal}
+.player.full #pFav{position:absolute;top:calc(10px + env(safe-area-inset-top));right:10px}
+.player.full #seek{margin-top:22px}
+.player.full .pctl{margin-top:14px;max-width:420px;width:100%;align-self:center}
+.player.full .big{width:72px;height:72px;font-size:28px}

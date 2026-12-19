@@ -140,11 +140,11 @@ let chart = 0;
 async function renderInicio() {
   const c = CHARTS[chart];
   view.innerHTML = `
-    <h2>Mais tocadas no Brasil</h2>
+    <div class="hrow"><h2>Mais tocadas no Brasil</h2><button class="pall" data-playall="top">▶ Tocar tudo</button></div>
     <div class="chips">${CHARTS.map((x, n) => `<button data-chart="${n}" class="${n === chart ? 'on' : ''}">${esc(x.name)}</button>`).join('')}</div>
     <p class="muted">${chart === 0 ? 'Todos os gêneros. ' : ''}Toque para ouvir uma prévia de 30s. Use ↗ no player para ouvir a música completa no Spotify.</p>
     <div id="top"><p class="empty">Carregando ${esc(c.name)}…</p></div>
-    <h2>Independentes em alta · músicas completas</h2>
+    <div class="hrow"><h2>Independentes em alta · completas</h2><button class="pall" data-playall="trend">▶ Tocar tudo</button></div>
     <div class="chips">${GENRES.map(g => `<button data-genre="${esc(g)}" class="${g === genre ? 'on' : ''}">${g || 'Tudo'}</button>`).join('')}</div>
     <div id="trend"><p class="empty">Carregando…</p></div>
     <p class="muted">Faixas completas do Audius, plataforma aberta de artistas independentes.</p>`;
@@ -178,7 +178,7 @@ async function renderShow(pid) {
     view.innerHTML = `
       <div class="pod-head"><img src="${esc(s.art)}" alt=""><div><h2>${esc(s.title)}</h2><span class="muted">${esc(s.sub)}</span>
       <div class="links"><a href="#" data-follow="${esc(pid)}">${following ? '✓ Seguindo' : '+ Seguir'}</a></div></div></div>
-      <h2>Episódios</h2>${listHTML('show', eps)}`;
+      <div class="hrow"><h2>Episódios</h2><button class="pall" data-playall="show">▶ Tocar tudo</button></div>${listHTML('show', eps)}`;
     view.dataset.show = JSON.stringify(s);
   } catch (e) { view.innerHTML = fail(e); }
 }
@@ -194,7 +194,7 @@ async function renderSearch(q) {
 }
 
 function renderBiblioteca() {
-  view.innerHTML = `<h2>Favoritos</h2>${listHTML('favs', favs)}
+  view.innerHTML = `<div class="hrow"><h2>Favoritos</h2>${favs.length ? '<button class="pall" data-playall="favs">▶ Tocar tudo</button>' : ''}</div>${listHTML('favs', favs)}
     ${subs.length ? `<h2>Podcasts seguidos</h2><div class="row">${subs.map(showTile).join('')}</div>` : ''}`;
 }
 function renderFila() {
@@ -281,7 +281,7 @@ function toggleFav(i) {
 
 // ---------- Eventos ----------
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-play],[data-fav],[data-add],[data-show],[data-chart],[data-genre],[data-topic],[data-follow],[data-clear],[data-tab]');
+  const t = e.target.closest('[data-play],[data-fav],[data-add],[data-show],[data-playall],[data-chart],[data-genre],[data-topic],[data-follow],[data-clear],[data-tab]');
   if (!t) return;
   const d = t.dataset;
   if (d.play) {
@@ -295,6 +295,9 @@ document.addEventListener('click', e => {
     t.textContent = '✓'; setTimeout(() => t.textContent = '+', 1200);
   } else if (d.show) {
     renderShow(d.show); scrollTo(0, 0);
+  } else if (d.playall) {
+    const items = (lists[d.playall] || []).map(id => cache[id]).filter(Boolean);
+    if (items.length) { setQueue(items, 0); openFull(true); }
   } else if (d.chart !== undefined) {
     chart = +d.chart; renderInicio();
   } else if (d.genre !== undefined) {
@@ -317,6 +320,17 @@ document.addEventListener('click', e => {
   }
 });
 $('#searchForm').addEventListener('submit', e => { e.preventDefault(); const q = $('#q').value.trim(); if (q) { $('#q').blur(); renderSearch(q); } });
+
+// ---------- Player em tela cheia ----------
+const player = $('#player');
+function openFull(on) {
+  player.classList.toggle('full', on);
+  document.body.classList.toggle('noscroll', on);
+}
+$('.ptop img').addEventListener('click', () => openFull(true));
+$('.pinfo').addEventListener('click', () => openFull(!player.classList.contains('full')));
+$('#pClose').onclick = () => openFull(false);
+addEventListener('keydown', e => { if (e.key === 'Escape') openFull(false); });
 
 // ---------- Início ----------
 if (cur()) playCurrent(false);
