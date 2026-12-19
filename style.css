@@ -140,7 +140,7 @@ h2{font-size:20px;font-weight:800}
 
 /* mini player compacto; controles completos só em tela cheia */
 .player:not(.full) #seek,.player:not(.full) .ptime,.player:not(.full) #pFav,
-.player:not(.full) .pctl>:not(#play){display:none}
+.player:not(.full) .pctl>:not(#play):not(#next){display:none}
 .player:not(.full){padding:8px 10px;border-radius:16px;background:#2a1f45}
 .player:not(.full) .ptop{padding-right:52px}
 .player:not(.full) .pctl{position:absolute;right:10px;top:9px}
@@ -227,3 +227,8 @@ body{padding-bottom:calc(150px + env(safe-area-inset-bottom))}
   .player:not(.full).video .ytbox{width:232px;height:200px;min-height:200px;aspect-ratio:auto;margin-left:auto;margin-right:auto}
   body.vid{padding-bottom:calc(400px + env(safe-area-inset-bottom))}
 }
+
+/* v14: mini player com "próxima" */
+.player:not(.full) .pctl>#next{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;font-size:18px;color:var(--ink)}
+.player:not(.full) .pctl{display:flex;gap:4px;align-items:center}
+.player:not(.full) .ptop{padding-right:100px}
