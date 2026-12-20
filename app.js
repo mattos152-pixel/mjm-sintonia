@@ -48,6 +48,12 @@ const DL = {
 let dlUrl = null;
 const mb = n => (n / 1048576).toFixed(n > 104857600 ? 0 : 1) + ' MB';
 
+// Imagem que não carrega (ex.: logo de rádio fora do ar) vira o ícone do app
+document.addEventListener('error', e => {
+  const im = e.target;
+  if (im.tagName === 'IMG' && !im.dataset.fb) { im.dataset.fb = 1; im.src = 'icon-192.png'; }
+}, true);
+
 // ---------- Estado ----------
 let favs = load('favs', []);          // itens favoritados (músicas e episódios)
 let subs = load('subs', []);          // podcasts seguidos
@@ -262,10 +268,12 @@ async function loadSugestao() {
   const q = sugQ;
   try {
     const r = await jsonp(`${DEEZER}/search/playlist?q=${encodeURIComponent(q)}&limit=10`);
-    const p = (r.data || []).find(p => /deezer/i.test(p.user?.name || '') && p.nb_tracks > 10) || (r.data || [])[0];
-    if (!p || !$('#sug') || q !== sugQ) return;
+    const l = (r.data || []).filter(p => p.nb_tracks >= 15);   // nada de playlist com 1 ou 2 músicas
+    const p = l.find(p => /deezer/i.test(p.user?.name || '')) || l.sort((a, b) => b.nb_tracks - a.nb_tracks)[0];
+    if (!p) { const o = SUGESTOES[per].filter(x => x !== q); sugQ = o[Math.floor(Math.random() * o.length)]; return loadSugestao(); }
+    if (!$('#sug') || q !== sugQ) return;
     $('#sug').innerHTML = `<img src="${esc(p.picture_medium)}" alt="">
-      <div class="sug-t"><span>Sugestão ${PERIODO_NOME[per]}</span><b>${esc(p.title)}</b><em>${p.nb_tracks} músicas</em></div>
+      <div class="sug-t"><span>Sugestão ${PERIODO_NOME[per]}</span><b>${esc(p.title)}</b><em>${p.nb_tracks} ${p.nb_tracks === 1 ? 'música' : 'músicas'}</em></div>
       <button class="big" data-sugplay="${p.id}" aria-label="Tocar ${esc(p.title)}">▶</button>
       <button class="ico" data-sugnext aria-label="Outra sugestão">↻</button>`;
   } catch { $('#sug')?.remove(); }
