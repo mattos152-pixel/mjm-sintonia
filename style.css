@@ -256,3 +256,8 @@ body{padding-bottom:calc(150px + env(safe-area-inset-bottom))}
 .tabs{grid-template-columns:repeat(5,minmax(0,1fr))}
 .tabs button{font-size:13px}
 #view h2 + .sbar{margin-top:0}
+
+/* v19: estações por gênero */
+.station{flex:none;width:132px;height:96px;border-radius:16px;padding:12px;display:flex;flex-direction:column;justify-content:space-between;text-align:left;color:#fff;scroll-snap-align:start}
+.station b{font-size:18px;font-weight:800;line-height:1.1}
+.station span{font-size:12px;font-weight:600;opacity:.9}
