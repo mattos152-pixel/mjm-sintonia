@@ -261,7 +261,7 @@ async function renderAuPlaylist(id, name) {
   } catch (e) { view.innerHTML = fail(e); }
 }
 
-async function loadSugestao() {
+async function loadSugestao(tries = 0) {
   const box = $('#sug'); if (!box) return;
   const per = periodo(), opts = SUGESTOES[per];
   if (!sugQ || !opts.includes(sugQ)) sugQ = opts[Math.floor(Math.random() * opts.length)];
@@ -270,7 +270,7 @@ async function loadSugestao() {
     const r = await jsonp(`${DEEZER}/search/playlist?q=${encodeURIComponent(q)}&limit=10`);
     const l = (r.data || []).filter(p => p.nb_tracks >= 15);   // nada de playlist com 1 ou 2 músicas
     const p = l.find(p => /deezer/i.test(p.user?.name || '')) || l.sort((a, b) => b.nb_tracks - a.nb_tracks)[0];
-    if (!p) { const o = SUGESTOES[per].filter(x => x !== q); sugQ = o[Math.floor(Math.random() * o.length)]; return loadSugestao(); }
+    if (!p) { if (tries >= 3) return $('#sug')?.remove(); const o = SUGESTOES[per].filter(x => x !== q); sugQ = o[Math.floor(Math.random() * o.length)]; return loadSugestao(tries + 1); }
     if (!$('#sug') || q !== sugQ) return;
     $('#sug').innerHTML = `<img src="${esc(p.picture_medium)}" alt="">
       <div class="sug-t"><span>Sugestão ${PERIODO_NOME[per]}</span><b>${esc(p.title)}</b><em>${p.nb_tracks} ${p.nb_tracks === 1 ? 'música' : 'músicas'}</em></div>
