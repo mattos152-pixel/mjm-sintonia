@@ -265,3 +265,4 @@ body{padding-bottom:calc(150px + env(safe-area-inset-bottom))}
 /* v20: aviso de nova versão */
 #upd{position:fixed;left:50%;transform:translateX(-50%);top:calc(10px + env(safe-area-inset-top));z-index:60;display:flex;gap:14px;align-items:center;padding:10px 12px 10px 16px;border-radius:999px;background:var(--ink);color:var(--bg);box-shadow:0 8px 24px #0008;font-size:14px;white-space:nowrap}
 #upd span{background:var(--acc);color:#fff;padding:8px 14px;border-radius:999px;font-weight:700}
+#toast{white-space:normal;max-width:min(90vw,520px);text-align:center;border-radius:18px}

@@ -576,11 +576,15 @@ const unent = t => { const x = document.createElement('textarea'); x.innerHTML =
 const ytThumb = sn => sn?.thumbnails?.high?.url || sn?.thumbnails?.medium?.url || sn?.thumbnails?.default?.url || '';
 const ytVideo = (vid, sn) => ({ id: 'yt:' + vid, kind: 'ytv', vid, title: unent(sn.title), sub: unent(sn.videoOwnerChannelTitle || sn.channelTitle || 'YouTube'), art: ytThumb(sn), link: 'https://www.youtube.com/watch?v=' + vid });
 const YTAPI = 'https://www.googleapis.com/youtube/v3';
-async function ytGet(url) {
+async function ytGet(url) {                  // explica o motivo exato quando o YouTube recusa
   const r = await fetch(url);
-  if (r.status === 403) throw new Error('limite diário do YouTube atingido, volta amanhã');
-  if (!r.ok) throw new Error('YouTube indisponível');
-  return r.json();
+  if (r.ok) return r.json();
+  let reason = '';
+  try { const j = await r.json(); reason = j.error?.errors?.[0]?.reason || j.error?.details?.[0]?.reason || j.error?.status || ''; } catch {}
+  if (/quota|rateLimit/i.test(reason)) throw new Error('limite diário do YouTube atingido, volta amanhã de manhã');
+  if (/REFERRER|referer|forbidden|PERMISSION|blocked/i.test(reason) || r.status === 403) throw new Error('a chave do YouTube não liberou este endereço (' + location.host + ') no Google Cloud');
+  if (/keyInvalid|API_KEY_INVALID/i.test(reason) || r.status === 400) throw new Error('a chave do YouTube está inválida');
+  throw new Error('YouTube indisponível agora');
 }
 const YTD = {
   async search(q) {
@@ -621,11 +625,12 @@ async function renderYtPlaylist(plid, name) {
   } catch (e) { view.innerHTML = fail(e); }
 }
 
+let ytWarned = false;
 async function ytFind(i) {
   const map = load('ytmap', {});
   if (map[i.id]) return map[i.id];
   const q = `${i.title} ${i.sub}`;
-  const j = await getJSON(`https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&videoCategoryId=10&regionCode=BR&maxResults=1&q=${encodeURIComponent(q)}&key=${YT_KEY}`);
+  const j = await ytGet(`https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&videoCategoryId=10&regionCode=BR&maxResults=1&q=${encodeURIComponent(q)}&key=${YT_KEY}`);
   const v = j.items?.[0]?.id?.videoId;
   if (!v) throw new Error('não encontrado no YouTube');
   map[i.id] = v; save('ytmap', map);
@@ -770,7 +775,8 @@ async function playCurrent(autoplay = true) {
       return ytPlay(vid);
     } catch (e) {
       if (cur() !== i) return;
-      return playAudio(i, true, `${i.sub} · YouTube indisponível, prévia 30s`);
+      if (!ytWarned) { ytWarned = true; toast('Prévia de 30s: ' + e.message); setTimeout(() => toast('Prévia de 30s: ' + e.message), 2200); }
+      return playAudio(i, true, `${i.sub} · prévia 30s (${e.message})`);
     }
   }
   playAudio(i, autoplay);
