@@ -1064,5 +1064,21 @@ $('#mood').onclick = novaFrase;
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { $('#hello').textContent = hello(); novaFrase(); } });
 if (cur()) playCurrent(false);
 render();
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+// ---------- Atualização automática ----------
+// Quando há versão nova no site, mostra um aviso; ao voltar para o app, confere de novo.
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  const hadCtrl = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    const check = () => reg.update().catch(() => {});
+    setInterval(check, 30 * 60 * 1000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+  }).catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadCtrl || document.getElementById('upd')) return;
+    const b = document.createElement('button');
+    b.id = 'upd'; b.innerHTML = '<b>Nova versão do app</b><span>Atualizar</span>';
+    b.onclick = () => location.reload();
+    document.body.appendChild(b);
+  });
+}
 }
