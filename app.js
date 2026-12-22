@@ -54,6 +54,20 @@ document.addEventListener('error', e => {
   if (im.tagName === 'IMG' && !im.dataset.fb) { im.dataset.fb = 1; im.src = 'icon-192.png'; }
 }, true);
 
+// Limpa caches vencidos (buscas, playlists do YouTube, rádios) para o armazenamento nunca encher.
+// Se encher, o app pararia de salvar playlists e favoritos sem avisar.
+(() => {
+  try {
+    const ttl = { 'yts:': 864e5, 'ytp:': 864e5, 'rb:': 6 * 36e5 }, now = Date.now();
+    for (let k = localStorage.length - 1; k >= 0; k--) {
+      const key = localStorage.key(k), pre = Object.keys(ttl).find(p => key?.startsWith(p));
+      if (pre) { const c = load(key, null); if (!c || now - c.t > ttl[pre]) localStorage.removeItem(key); }
+    }
+    const trim = (k, max) => { const o = load(k, null); if (o) { const e = Object.entries(o); if (e.length > max) save(k, Object.fromEntries(e.slice(-max))); } };
+    trim('ytmap', 800); trim('pos', 200);
+  } catch {}
+})();
+
 // ---------- Estado ----------
 let favs = load('favs', []);          // itens favoritados (músicas e episódios)
 let subs = load('subs', []);          // podcasts seguidos
@@ -65,6 +79,13 @@ let tab = 'inicio';
 let cache = {};                        // itens renderizados, por id
 
 // ---------- APIs ----------
+const memo = new Map();                          // guarda respostas por 15 min durante o uso
+const cached = (key, fn, ttl = 9e5) => {
+  const m = memo.get(key);
+  if (m && Date.now() - m.t < ttl) return m.p;
+  const p = fn().catch(e => { memo.delete(key); throw e; });
+  memo.set(key, { t: Date.now(), p }); return p;
+};
 async function getJSON(url) {
   const r = await fetch(url);
   if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -244,7 +265,7 @@ async function playStation(n) {
 async function loadAuPlaylists() {
   const box = $('#aupl'); if (!box) return;
   try {
-    const r = (await Audius.playlists()).filter(p => p.n > 2).slice(0, 12);
+    const r = (await cached('aupl', () => Audius.playlists())).filter(p => p.n > 2).slice(0, 12);
     if (!r.length || !$('#aupl')) return;
     $('#aupl').innerHTML = `<h2>Playlists independentes</h2><p class="muted">Audius: completas e só áudio, tocam com a tela bloqueada.</p>
       <div class="row">${r.map(p => `<button class="card" data-aupl="${esc(p.apid)}" data-name="${esc(p.title)}"><span class="cover"><img src="${esc(p.art)}" alt="" loading="lazy"></span><b>${esc(p.title)}</b><span>${esc(p.sub)} · ${p.n} faixas</span></button>`).join('')}</div>`;
@@ -307,7 +328,7 @@ async function renderInicio() {
     <div class="hrow"><h2>Independentes · completas</h2><button class="lnk" data-playall="trend">Tocar tudo</button></div>
     <div class="chips">${GENRES.map(g => `<button data-genre="${esc(g)}" class="${g === genre ? 'on' : ''}">${g || 'Tudo'}</button>`).join('')}</div>
     <div id="trend"><p class="empty">Carregando…</p></div>`;
-  Charts.tracks(c).then(r => {
+  cached('chart:' + c.name, () => Charts.tracks(c)).then(r => {
     if (CHARTS[chart] !== c) return;
     lists.top = remember(r).map(i => i.id);
     $('#hero').outerHTML = r[0] ? heroHTML(r[0]) : '';
@@ -319,7 +340,7 @@ async function renderInicio() {
 }
 async function loadTrend() {
   const g = genre;
-  try { const r = await Audius.trending(g); if (g === genre && $('#trend')) $('#trend').innerHTML = listHTML('trend', r.slice(0, 15)); }
+  try { const r = await cached('trend:' + g, () => Audius.trending(g)); if (g === genre && $('#trend')) $('#trend').innerHTML = listHTML('trend', r.slice(0, 15)); }
   catch (e) { if ($('#trend')) $('#trend').innerHTML = fail(e); }
 }
 
@@ -628,13 +649,15 @@ async function renderYtPlaylist(plid, name) {
 let ytWarned = false;
 async function ytFind(i) {
   const map = load('ytmap', {});
-  if (map[i.id]) return map[i.id];
+  const have = map[i.id];
+  if (Array.isArray(have) && have.length) return have[0];
+  if (typeof have === 'string') return have;
   const q = `${i.title} ${i.sub}`;
-  const j = await ytGet(`https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&videoCategoryId=10&regionCode=BR&maxResults=1&q=${encodeURIComponent(q)}&key=${YT_KEY}`);
-  const v = j.items?.[0]?.id?.videoId;
-  if (!v) throw new Error('não encontrado no YouTube');
-  map[i.id] = v; save('ytmap', map);
-  return v;
+  const j = await ytGet(`https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&videoCategoryId=10&regionCode=BR&maxResults=3&q=${encodeURIComponent(q)}&key=${YT_KEY}`);
+  const vs = (j.items || []).map(x => x.id?.videoId).filter(Boolean);
+  if (!vs.length) throw new Error('não encontrado no YouTube');
+  map[i.id] = vs; save('ytmap', map);
+  return vs[0];
 }
 async function ytPlay(vid) {
   await loadYT();
@@ -654,12 +677,16 @@ async function ytPlay(vid) {
 }
 function ytState(e) {
   if (eng !== 'yt') return;
+  if (e.data === 1) errRun = 0;
   if (e.data === 0) go(1);                       // terminou: próxima
   $('#play').textContent = e.data === 1 ? '⏸' : '▶';
 }
 function ytErr() {                               // vídeo bloqueado para incorporar: toca a prévia
   const i = cur(); if (!i || eng !== 'yt') return;
-  const m = load('ytmap', {}); delete m[i.id]; save('ytmap', m);
+  if (i.kind === 'ytv') { $('#pSub').textContent = 'Vídeo indisponível aqui. Pulando…'; return setTimeout(() => go(1), 1200); }
+  const m = load('ytmap', {}), l = Array.isArray(m[i.id]) ? m[i.id].slice(1) : [];
+  if (l.length) { m[i.id] = l; save('ytmap', m); return ytPlay(l[0]); }   // tenta o próximo vídeo, sem nova busca
+  delete m[i.id]; save('ytmap', m);
   playAudio(i, true, `${i.sub} · vídeo indisponível, prévia 30s`);
 }
 function stopAll() {
@@ -725,7 +752,7 @@ async function scPlay(i) {
     sc = SC.Widget(scFrame);
     const E = SC.Widget.Events;
     sc.bind(E.READY, () => { if (eng === 'sc') sc.play(); });
-    sc.bind(E.PLAY, () => { if (eng !== 'sc') return; scInfo.playing = true; $('#play').textContent = '⏸'; sc.getDuration(d => scInfo.dur = d / 1000); scMeta(); });
+    sc.bind(E.PLAY, () => { if (eng !== 'sc') return; errRun = 0; scInfo.playing = true; $('#play').textContent = '⏸'; sc.getDuration(d => scInfo.dur = d / 1000); scMeta(); });
     sc.bind(E.PAUSE, () => { if (eng === 'sc') { scInfo.playing = false; $('#play').textContent = '▶'; } });
     sc.bind(E.PLAY_PROGRESS, e => { if (eng !== 'sc') return; scInfo.pos = e.currentPosition / 1000; tick(scInfo.pos, scInfo.dur); });
     sc.bind(E.FINISH, () => {               // numa playlist do SoundCloud, só passa adiante na última faixa
@@ -742,16 +769,16 @@ function playAudio(i, autoplay, note) {
   if (i.kind === 'radio' && autoplay) Radios.click(i);
   if (i.kind === 'episode') save('lastEp', i);
   if (dlUrl) { URL.revokeObjectURL(dlUrl); dlUrl = null; }
-  audio.src = i.src;
-  if (i.kind === 'episode' && DL.has(i.id)) {          // baixado: toca do aparelho, sem internet
-    DL.get(i.id).then(rec => {
-      if (!rec || cur()?.id !== i.id) return;
-      const t = audio.currentTime;
-      dlUrl = URL.createObjectURL(rec.blob); audio.src = dlUrl;
-      audio.currentTime = t || load('pos', {})[i.id] || 0; audio.playbackRate = rate;
+  if (i.kind === 'episode' && DL.has(i.id)) {          // baixado: toca direto do aparelho, sem internet
+    return DL.get(i.id).then(rec => {
+      if (cur()?.id !== i.id) return;
+      if (rec) { dlUrl = URL.createObjectURL(rec.blob); audio.src = dlUrl; } else audio.src = i.src;
+      audio.currentTime = load('pos', {})[i.id] || 0; audio.playbackRate = rate;
       if (autoplay) audio.play().catch(() => {});
+      if (note) $('#pSub').textContent = note;
     });
   }
+  audio.src = i.src;
   const pos = load('pos', {})[i.id];
   if (pos && i.kind === 'episode') audio.currentTime = pos;   // retoma episódios de onde parou
   audio.playbackRate = i.kind === 'episode' ? rate : 1;
@@ -834,7 +861,14 @@ $('#rate').textContent = rate + '×';
 audio.addEventListener('play', () => $('#play').textContent = '⏸');
 audio.addEventListener('pause', () => $('#play').textContent = '▶');
 audio.addEventListener('ended', () => eng === 'audio' && go(1));
-audio.addEventListener('error', () => { $('#pSub').textContent = cur()?.kind === 'radio' ? 'Rádio fora do ar agora. Pulando…' : 'Não foi possível tocar este item. Pulando…'; setTimeout(() => go(1), 1500); });
+let errRun = 0;                                       // erros seguidos; zera quando algo toca
+audio.addEventListener('playing', () => errRun = 0);
+audio.addEventListener('error', () => {
+  if (eng !== 'audio' || !audio.getAttribute('src')) return;
+  if (++errRun >= 3) { errRun = 0; $('#pSub').textContent = navigator.onLine ? 'Vários itens indisponíveis. Parei de pular.' : 'Sem internet. Ouça seus podcasts baixados.'; return toast('Parei de pular: ' + (navigator.onLine ? 'itens indisponíveis' : 'sem internet')); }
+  $('#pSub').textContent = cur()?.kind === 'radio' ? 'Rádio fora do ar agora. Pulando…' : 'Não foi possível tocar este item. Pulando…';
+  setTimeout(() => go(1), 1500);
+});
 let lastSave = 0;
 function tick(t, d) {
   $('#tCur').textContent = fmt(t);
@@ -860,13 +894,13 @@ $('#seek').addEventListener('change', e => {
   else { const d = audio.duration || 0; if (d) audio.currentTime = f * d; }
   seeking = false;
 });
-$('#play').onclick = () => {
-  if (eng === 'yt') return yt.getPlayerState?.() === 1 ? yt.pauseVideo() : yt.playVideo();
-  if (eng === 'sc') return sc.toggle();
-  if (cur()?.kind === 'sc') return playCurrent();
-  if (!audio.src && cur()) return playCurrent();
-  audio.paused ? audio.play().catch(() => {}) : audio.pause();
-};
+function playPause(want) {                         // want: true = tocar, false = pausar, undefined = alternar
+  if (eng === 'yt') { const on = yt.getPlayerState?.() === 1; if (want === undefined ? on : !want) yt.pauseVideo(); else yt.playVideo(); return; }
+  if (eng === 'sc') { if (want === undefined) sc.toggle(); else want ? sc.play() : sc.pause(); return; }
+  if (want !== false && (cur()?.kind === 'sc' || cur()?.kind === 'ytv' || (cur()?.kind === 'preview' && YT_KEY && !audio.getAttribute('src')) || (!audio.getAttribute('src') && cur()))) return playCurrent();
+  if (want === undefined ? audio.paused : want) audio.play().catch(() => {}); else audio.pause();
+}
+$('#play').onclick = () => playPause();
 $('#prev').onclick = () => {
   const t = eng === 'yt' ? (yt.getCurrentTime?.() || 0) : eng === 'sc' ? scInfo.pos : audio.currentTime;
   if (t > 5) eng === 'yt' ? yt.seekTo(0, true) : eng === 'sc' ? sc.seekTo(0) : audio.currentTime = 0; else go(-1);
@@ -878,11 +912,12 @@ $('#rate').onclick = () => { const r = [1, 1.25, 1.5, 1.75, 2, 0.75]; rate = r[(
 $('#pFav').onclick = () => { const i = cur(); if (i) toggleFav(i); showPlayer(i); };
 if ('mediaSession' in navigator) {
   const ms = navigator.mediaSession;
-  ms.setActionHandler('play', () => audio.play());
-  ms.setActionHandler('pause', () => audio.pause());
-  ms.setActionHandler('previoustrack', () => go(-1));
+  ms.setActionHandler('play', () => playPause(true));
+  ms.setActionHandler('pause', () => playPause(false));
+  ms.setActionHandler('previoustrack', () => $('#prev').click());
   ms.setActionHandler('nexttrack', () => go(1));
-  try { ms.setActionHandler('seekbackward', () => audio.currentTime -= 15); ms.setActionHandler('seekforward', () => audio.currentTime += 30); } catch {}
+  const jump = s => { if (eng === 'yt') yt.seekTo(Math.max(0, (yt.getCurrentTime?.() || 0) + s), true); else if (eng === 'sc') sc.seekTo(Math.max(0, scInfo.pos + s) * 1000); else if (cur()?.kind !== 'radio') audio.currentTime = Math.max(0, audio.currentTime + s); };
+  try { ms.setActionHandler('seekbackward', () => jump(-15)); ms.setActionHandler('seekforward', () => jump(30)); } catch {}
 }
 
 function toggleFav(i) {
