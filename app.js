@@ -137,13 +137,24 @@ const dzTrack = (t, n) => ({
   id: 'dz:' + t.id, kind: 'preview', rank: n + 1, title: t.title_short || t.title, sub: t.artist?.name || '',
   art: t.album?.cover_big || t.album?.cover_medium || '', src: t.preview, dur: 30, full: t.duration, link: t.link, aid: t.artist?.id
 });
+// Playlists do Spotify equivalentes, conferidas (título e dono) na página do Spotify em 21/12/2026.
+const SPL = {
+  sertanejo: 'https://open.spotify.com/playlist/37i9dQZF1DXdSjVZQzv2tl',   // Esquenta Sertanejo (Spotify)
+  funk: 'https://open.spotify.com/playlist/37i9dQZF1DWTkIwO2HDifB',        // Funk Hits (Spotify)
+  pagode: 'https://open.spotify.com/playlist/05341M5VjVdmig3M7NGTOd',      // Pagode 2027 Atualizado (Ouvir Música)
+  gospel: 'https://open.spotify.com/playlist/37i9dQZF1DXcb6CQIjdqKy',      // Top Christian & Gospel (Spotify)
+  rock: 'https://open.spotify.com/playlist/3O0kKyRVt6TxYBTU4EYikO',        // Rock Nacional - As Melhores (Vip Music)
+  eletronica: 'https://open.spotify.com/playlist/37i9dQZF1DX4dyzvuaRJ0n',  // mint (Spotify)
+  flashback: 'https://open.spotify.com/playlist/37i9dQZF1DX4UtSsGT1Sbe',   // All Out 80s (Spotify)
+  mundo: 'https://open.spotify.com/playlist/37i9dQZEVXbMDoHDwVN2tF'        // Top 50 - Global (Spotify)
+};
 // "Top Brasil" (todos os gêneros) tem id fixo; os demais gêneros são achados por busca de playlist editorial.
 const CHARTS = [
   { name: 'Top Brasil', id: 1111141961, q: 'Top Brasil', spotify: 'https://open.spotify.com/playlist/37i9dQZEVXbMXbN3EUUhlg' },
-  { name: 'Funk', q: 'Top Funk' }, { name: 'Sertanejo', q: 'Top Sertanejo' }, { name: 'Pagode', q: 'Pagode Hits' },
-  { name: 'Rap e Trap', q: 'Rap Brasil' }, { name: 'Pop', q: 'Pop Brasil' }, { name: 'Gospel', q: 'Top Gospel' },
-  { name: 'Piseiro e Forró', q: 'Piseiro' }, { name: 'MPB', q: 'MPB' }, { name: 'Rock', q: 'Rock Brasil' },
-  { name: 'Mundo', id: 3155776842, q: 'Top Mundo' }
+  { name: 'Funk', q: 'Top Funk', spotify: SPL.funk }, { name: 'Sertanejo', q: 'Top Sertanejo', spotify: SPL.sertanejo }, { name: 'Pagode', q: 'Pagode Hits', spotify: SPL.pagode },
+  { name: 'Rap e Trap', q: 'Rap Brasil' }, { name: 'Pop', q: 'Pop Brasil' }, { name: 'Gospel', q: 'Top Gospel', spotify: SPL.gospel },
+  { name: 'Piseiro e Forró', q: 'Piseiro' }, { name: 'MPB', q: 'MPB' }, { name: 'Rock', q: 'Rock Brasil', spotify: SPL.rock },
+  { name: 'Mundo', id: 3155776842, q: 'Top Mundo', spotify: SPL.mundo }
 ];
 const Charts = {
   async playlistId(c) {
@@ -235,18 +246,18 @@ const PERIODO_NOME = { manha: 'da manhã', tarde: 'da tarde', noite: 'da noite' 
 let sugQ = '';
 // ---------- Estações por gênero: mistura de várias playlists editoriais, embaralhada ----------
 const STATIONS = [
-  { n: 'Rock', q: ['Rock Classics', 'Rock Brasil', 'Rock Hits'], c: '#b3261e' },
-  { n: 'Sertanejo', q: ['Top Sertanejo', 'Sertanejo Universitário', 'Modão'], c: '#8a6408' },
-  { n: 'Gospel', q: ['Top Gospel', 'Louvor', 'Gospel Hits'], c: '#2e6fd1' },
-  { n: 'Pagode', q: ['Pagode Hits', 'Pagode Anos 90', 'Samba'], c: '#9a4508' },
-  { n: 'Funk', q: ['Top Funk', 'Funk Hits', 'Baile Funk'], c: '#8e24aa' },
+  { n: 'Rock', q: ['Rock Classics', 'Rock Brasil', 'Rock Hits'], c: '#b3261e', sp: SPL.rock },
+  { n: 'Sertanejo', q: ['Top Sertanejo', 'Sertanejo Universitário', 'Modão'], c: '#8a6408', sp: SPL.sertanejo },
+  { n: 'Gospel', q: ['Top Gospel', 'Louvor', 'Gospel Hits'], c: '#2e6fd1', sp: SPL.gospel },
+  { n: 'Pagode', q: ['Pagode Hits', 'Pagode Anos 90', 'Samba'], c: '#9a4508', sp: SPL.pagode },
+  { n: 'Funk', q: ['Top Funk', 'Funk Hits', 'Baile Funk'], c: '#8e24aa', sp: SPL.funk },
   { n: 'MPB', q: ['MPB', 'MPB Clássicos', 'Nova MPB'], c: '#2f8f83' },
   { n: 'Pop', q: ['Pop Brasil', 'Pop Hits', 'Hits do Momento'], c: '#d81b60' },
-  { n: 'Eletrônica', q: ['Electronic Hits', 'Dance Hits', 'House'], c: '#3949ab' },
+  { n: 'Eletrônica', q: ['Electronic Hits', 'Dance Hits', 'House'], c: '#3949ab', sp: SPL.eletronica },
   { n: 'Rap e Trap', q: ['Rap Brasil', 'Trap Brasil', 'Hip Hop Hits'], c: '#455a64' },
   { n: 'Forró', q: ['Forró', 'Piseiro', 'Forró das Antigas'], c: '#4f6b12' },
   { n: 'Românticas', q: ['Românticas', 'Love Songs', 'Flashback Romântico'], c: '#ad1457' },
-  { n: 'Flashback', q: ['Flashback', 'Anos 80', 'Anos 90'], c: '#5d4037' }
+  { n: 'Flashback', q: ['Flashback', 'Anos 80', 'Anos 90'], c: '#5d4037', sp: SPL.flashback }
 ];
 async function playStation(n) {
   const st = STATIONS[n]; toast(`Sintonizando estação ${st.n}…`);
@@ -258,7 +269,7 @@ async function playStation(n) {
   for (const t of lists2.flat()) if (t.preview && !seen.has(t.id)) { seen.add(t.id); items.push({ ...dzTrack(t, 0), rank: null }); }
   for (let k = items.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [items[k], items[j]] = [items[j], items[k]]; }
   if (!items.length) return toast('Não consegui sintonizar agora');
-  setQueue(remember(items), 0, { name: 'Estação ' + st.n, sp: spSearch(st.q[0]) }); openFull(true);
+  setQueue(remember(items), 0, { name: 'Estação ' + st.n, sp: st.sp || spSearch(st.q[0]) }); openFull(true);
   $('#pSub').textContent = `Estação ${st.n} · ${items.length} músicas`;
 }
 // ---------- Playlists independentes (Audius: completas, só áudio) ----------
@@ -1074,7 +1085,7 @@ $('#ext').onclick = () => {
   else {
     const q = `${i.title} ${i.sub}`.replace(/\(.*?\)|\[.*?\]/g, ' ').replace(/\s+/g, ' ').trim();
     h = a(spSearch(q, 'tracks'), 'Esta música no Spotify', esc(i.title));
-    if (qctx?.sp) h += a(qctx.sp, `${qctx.kind === 'artista' ? 'O artista' : 'A playlist inteira'} no Spotify`, esc(qctx.name || ''));
+    if (qctx?.sp) h += a(qctx.sp, qctx.kind === 'artista' ? 'O artista no Spotify' : /\/playlist\//.test(qctx.sp) ? 'A playlist inteira no Spotify' : 'Buscar playlists parecidas no Spotify', esc(qctx.name || ''));
     else if (queue.length > 1) h += `<p class="muted">A playlist inteira no Spotify aparece quando você toca o Top Brasil, um gênero, uma Estação, a Sugestão, um artista ou uma playlist do YouTube.</p>`;
     h += a(`https://music.youtube.com/search?q=${encodeURIComponent(q)}`, 'Esta música no YouTube Music', '↗');
   }
