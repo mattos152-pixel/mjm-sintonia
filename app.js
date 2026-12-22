@@ -258,7 +258,7 @@ async function playStation(n) {
   for (const t of lists2.flat()) if (t.preview && !seen.has(t.id)) { seen.add(t.id); items.push({ ...dzTrack(t, 0), rank: null }); }
   for (let k = items.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [items[k], items[j]] = [items[j], items[k]]; }
   if (!items.length) return toast('Não consegui sintonizar agora');
-  setQueue(remember(items), 0); openFull(true);
+  setQueue(remember(items), 0, { name: 'Estação ' + st.n, sp: spSearch(st.q[0]) }); openFull(true);
   $('#pSub').textContent = `Estação ${st.n} · ${items.length} músicas`;
 }
 // ---------- Playlists independentes (Audius: completas, só áudio) ----------
@@ -295,7 +295,7 @@ async function loadSugestao(tries = 0) {
     if (!$('#sug') || q !== sugQ) return;
     $('#sug').innerHTML = `<img src="${esc(p.picture_medium)}" alt="">
       <div class="sug-t"><span>Sugestão ${PERIODO_NOME[per]}</span><b>${esc(p.title)}</b><em>${p.nb_tracks} ${p.nb_tracks === 1 ? 'música' : 'músicas'}</em></div>
-      <button class="big" data-sugplay="${p.id}" aria-label="Tocar ${esc(p.title)}">▶</button>
+      <button class="big" data-sugplay="${p.id}" data-name="${esc(p.title)}" aria-label="Tocar ${esc(p.title)}">▶</button>
       <button class="ico" data-sugnext aria-label="Outra sugestão">↻</button>`;
   } catch { $('#sug')?.remove(); }
 }
@@ -331,6 +331,7 @@ async function renderInicio() {
   cached('chart:' + c.name, () => Charts.tracks(c)).then(r => {
     if (CHARTS[chart] !== c) return;
     lists.top = remember(r).map(i => i.id);
+    listCtx.top = { name: c.name, sp: spotifyFor(c) };
     $('#hero').outerHTML = r[0] ? heroHTML(r[0]) : '';
     $('#top').innerHTML = r.slice(1).map(t => cardHTML(t, 'top')).join('');
   }).catch(e => { if (CHARTS[chart] === c) { $('#hero').remove(); $('#top').innerHTML = fail(e); } });
@@ -510,6 +511,7 @@ async function renderArtist(id, name) {
   loading();
   try {
     const r = await Search.artistTop(id);
+    listCtx.artist = { name: name, sp: spSearch(name, 'artists'), kind: 'artista' };
     view.innerHTML = `<button class="lnk back" data-tab="busca">‹ Voltar</button>
       <div class="hrow"><h2>${esc(name)}</h2><button class="pall" data-playall="artist">▶ Tocar tudo</button></div>${listHTML('artist', r)}`;
   } catch (e) { view.innerHTML = fail(e); }
@@ -581,7 +583,10 @@ function render() {
 function setTabs() { const t = tab === 'playlist' ? 'biblioteca' : tab; document.querySelectorAll('.tabs button[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === t)); }
 
 // ---------- Player ----------
-function setQueue(items, start) { queue = items.slice(); idx = start; persist(); playCurrent(); }
+const spSearch = (q, type = 'playlists') => `https://open.spotify.com/search/${encodeURIComponent(q)}/${type}`;
+const listCtx = {};                               // de onde vem cada lista: nome + link equivalente no Spotify
+let qctx = load('qctx', null);
+function setQueue(items, start, ctx) { queue = items.slice(); idx = start; qctx = ctx || null; save('qctx', qctx); persist(); playCurrent(); }
 function persist() { save('queue', queue); save('idx', idx); }
 
 // ---------- YouTube (música completa das paradas) ----------
@@ -638,6 +643,7 @@ async function renderYtPlaylist(plid, name) {
   loading();
   try {
     const r = await YTD.playlist(plid);
+    listCtx.ytpl = { name, sp: spSearch(name) };
     view.innerHTML = `<button class="lnk back" data-tab="busca">‹ Voltar</button>
       <div class="plhead"><img src="${esc(r[0]?.art || 'icon.svg')}" alt=""><div><h2>${esc(name)}</h2><span class="muted">Playlist do YouTube · ${r.length} vídeos</span></div></div>
       <div class="links">${r.length ? '<button class="pall" data-playall="ytpl">▶ Tocar</button><button class="chipb" data-shuffle="ytpl">⤮ Aleatório</button><button class="chipb" data-ytsave>Salvar nas minhas playlists</button>' : ''}</div>
@@ -678,7 +684,7 @@ async function ytPlay(vid) {
 function ytState(e) {
   if (eng !== 'yt') return;
   if (e.data === 1) errRun = 0;
-  if (e.data === 0) go(1);                       // terminou: próxima
+  if (e.data === 0) autoNext();                  // terminou: próxima (ou para, se o timer pedir)
   $('#play').textContent = e.data === 1 ? '⏸' : '▶';
 }
 function ytErr() {                               // vídeo bloqueado para incorporar: toca a prévia
@@ -757,7 +763,7 @@ async function scPlay(i) {
     sc.bind(E.PLAY_PROGRESS, e => { if (eng !== 'sc') return; scInfo.pos = e.currentPosition / 1000; tick(scInfo.pos, scInfo.dur); });
     sc.bind(E.FINISH, () => {               // numa playlist do SoundCloud, só passa adiante na última faixa
       if (eng !== 'sc') return;
-      sc.getSounds(list => sc.getCurrentSoundIndex(k => { if (!list || k >= list.length - 1) go(1); }));
+      sc.getSounds(list => sc.getCurrentSoundIndex(k => { if (!list || k >= list.length - 1) autoNext(); }));
     });
     sc.bind(E.ERROR, () => { if (eng === 'sc') { $('#pSub').textContent = 'Não foi possível tocar no SoundCloud. Pulando…'; setTimeout(() => go(1), 1500); } });
   } else sc.load(i.src, { auto_play: true, visual: false, show_comments: false, hide_related: true, color: '#ff4f8b' });
@@ -815,9 +821,8 @@ function showPlayer(i) {
   $('#pSub').textContent = i.kind === 'preview' && !YT_KEY ? `${i.sub} · prévia 30s` : i.sub;
   $('#pFav').textContent = isFav(i.id) ? '♥' : '♡';
   $('#pFav').classList.toggle('on', isFav(i.id));
-  $('#ext').href = i.kind === 'radio' ? (i.link || '#') : i.kind !== 'episode' ? extLinks(`${i.title} ${i.sub}`)[0][1] : (i.link || '#');
-  $('#ext').title = i.kind !== 'episode' ? 'Ouvir completa no Spotify' : 'Abrir no Apple Podcasts';
-  ['back', 'fwd', 'rate'].forEach(b => $('#' + b).style.visibility = i.kind === 'episode' ? 'visible' : 'hidden');
+
+  ['back', 'fwd', 'rate'].forEach(b => $('#' + b).style.display = i.kind === 'episode' ? '' : 'none');
   if ('mediaSession' in navigator) {
     navigator.mediaSession.metadata = new MediaMetadata({ title: i.title, artist: i.sub, artwork: i.art ? [{ src: i.art, sizes: '480x480' }] : [] });
   }
@@ -860,7 +865,7 @@ $('#rate').textContent = rate + '×';
 
 audio.addEventListener('play', () => $('#play').textContent = '⏸');
 audio.addEventListener('pause', () => $('#play').textContent = '▶');
-audio.addEventListener('ended', () => eng === 'audio' && go(1));
+audio.addEventListener('ended', () => eng === 'audio' && autoNext());
 let errRun = 0;                                       // erros seguidos; zera quando algo toca
 audio.addEventListener('playing', () => errRun = 0);
 audio.addEventListener('error', () => {
@@ -932,7 +937,7 @@ document.addEventListener('click', e => {
   const d = t.dataset;
   if (d.play) {
     const ids = lists[d.list] || [d.play];
-    setQueue(ids.map(id => cache[id]).filter(Boolean), ids.indexOf(d.play));
+    setQueue(ids.map(id => cache[id]).filter(Boolean), ids.indexOf(d.play), listCtx[d.list]);
   } else if (d.fav) {
     toggleFav(cache[d.fav]); t.classList.toggle('on'); t.textContent = isFav(d.fav) ? '♥' : '♡';
     if (cur()?.id === d.fav) showPlayer(cur());
@@ -964,7 +969,7 @@ document.addEventListener('click', e => {
     jsonp(`${DEEZER}/playlist/${d.sugplay}/tracks?limit=60`).then(r => {
       const items = remember((r.data || []).filter(t => t.preview).map((t, n) => ({ ...dzTrack(t, n), rank: null })));
       for (let k = items.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [items[k], items[j]] = [items[j], items[k]]; }
-      if (items.length) { setQueue(items, 0); openFull(true); }
+      if (items.length) { setQueue(items, 0, { name: d.name, sp: spSearch(d.name) }); openFull(true); }
     }).catch(() => toast('Não consegui abrir a sugestão'));
   } else if (d.sugnext !== undefined) {
     const opts = SUGESTOES[periodo()].filter(x => x !== sugQ); sugQ = opts[Math.floor(Math.random() * opts.length)]; loadSugestao();
@@ -998,7 +1003,7 @@ document.addEventListener('click', e => {
   } else if (d.shuffle) {
     const items = (lists[d.shuffle] || []).map(id => cache[id]).filter(Boolean);
     for (let k = items.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [items[k], items[j]] = [items[j], items[k]]; }
-    if (items.length) { setQueue(items, 0); openFull(true); }
+    if (items.length) { setQueue(items, 0, listCtx[d.shuffle]); openFull(true); }
   } else if (d.show) {
     renderShow(d.show); scrollTo(0, 0);
   } else if (d.filter) {
@@ -1010,7 +1015,7 @@ document.addEventListener('click', e => {
     renderArtist(d.artist, d.name); scrollTo(0, 0);
   } else if (d.playall) {
     const items = (lists[d.playall] || []).map(id => cache[id]).filter(Boolean);
-    if (items.length) { setQueue(items, 0); openFull(true); }
+    if (items.length) { setQueue(items, 0, listCtx[d.playall]); openFull(true); }
   } else if (d.chart !== undefined) {
     chart = +d.chart; renderInicio();
   } else if (d.genre !== undefined) {
@@ -1058,6 +1063,56 @@ document.addEventListener('submit', e => {
 });
 addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#sheet').hidden) closeSheet(); });
 $('#pAdd').onclick = () => cur() && addSheet(cur());
+
+// ---------- ↗ Ouvir em outro app: esta música ou a playlist inteira ----------
+$('#ext').onclick = () => {
+  const i = cur(); if (!i) return;
+  const a = (href, title, sub) => `<a class="opt" href="${esc(href)}" target="_blank" rel="noopener" data-sheetclose>${title}<span>${sub}</span></a>`;
+  let h = '';
+  if (i.kind === 'radio') h = i.link ? a(i.link, 'Site da rádio', '↗') : '';
+  else if (i.kind === 'episode') h = i.link ? a(i.link, 'Abrir no Apple Podcasts', '↗') : '';
+  else {
+    const q = `${i.title} ${i.sub}`.replace(/\(.*?\)|\[.*?\]/g, ' ').replace(/\s+/g, ' ').trim();
+    h = a(spSearch(q, 'tracks'), 'Esta música no Spotify', esc(i.title));
+    if (qctx?.sp) h += a(qctx.sp, `${qctx.kind === 'artista' ? 'O artista' : 'A playlist inteira'} no Spotify`, esc(qctx.name || ''));
+    else if (queue.length > 1) h += `<p class="muted">A playlist inteira no Spotify aparece quando você toca o Top Brasil, um gênero, uma Estação, a Sugestão, um artista ou uma playlist do YouTube.</p>`;
+    h += a(`https://music.youtube.com/search?q=${encodeURIComponent(q)}`, 'Esta música no YouTube Music', '↗');
+  }
+  openSheet(`<h2 id="sheetT">Ouvir em outro app</h2>${h || '<p class="muted">Nada para abrir aqui.</p>'}<p class="muted">No Spotify toca sem vídeo e com a tela bloqueada.</p>`);
+};
+
+// ---------- ⏾ Timer para dormir ----------
+let sleepT = 0, sleepEnd = 0, sleepTrack = false, sleepTick = 0;
+function setSleep(min) {
+  clearTimeout(sleepT); clearInterval(sleepTick); sleepT = 0; sleepEnd = 0; sleepTrack = false;
+  if (min === 'track') sleepTrack = true;
+  else if (min > 0) {
+    sleepEnd = Date.now() + min * 60000;
+    sleepT = setTimeout(() => sleepNow(), min * 60000);
+    sleepTick = setInterval(sleepLabel, 20000);
+  }
+  sleepLabel();
+  toast(min === 'track' ? 'Timer: para no fim desta música' : min > 0 ? `Timer: para em ${min} min` : 'Timer desligado');
+}
+function sleepNow() {
+  playPause(false); setSleep(0); toast('Boa noite! A música foi pausada pelo timer.');
+}
+function sleepLabel() {
+  const b = $('#sleep'), on = sleepTrack || sleepEnd;
+  b.classList.toggle('on', !!on);
+  b.textContent = sleepEnd ? Math.max(1, Math.ceil((sleepEnd - Date.now()) / 60000)) + "'" : sleepTrack ? '⏾1' : '⏾';
+  b.setAttribute('aria-label', on ? (sleepEnd ? `Timer: ${b.textContent.replace("'", ' min')} restantes` : 'Timer: no fim da música') : 'Timer para dormir');
+}
+$('#sleep').onclick = () => {
+  const o = (v, t) => `<button class="opt" data-sleep="${v}">${t}</button>`;
+  openSheet(`<h2 id="sheetT">Timer para dormir</h2>
+    ${sleepEnd || sleepTrack ? `<p class="muted">${sleepEnd ? 'Para em ' + Math.ceil((sleepEnd - Date.now()) / 60000) + ' min.' : 'Para no fim desta música.'}</p>` : ''}
+    ${o(15, '15 minutos')}${o(30, '30 minutos')}${o(45, '45 minutos')}${o(60, '1 hora')}${o('track', 'No fim desta música')}
+    ${sleepEnd || sleepTrack ? o(0, 'Desligar timer') : ''}`);
+};
+document.addEventListener('click', e => { const b = e.target.closest('[data-sleep]'); if (!b) return; closeSheet(); const v = b.dataset.sleep; setSleep(v === 'track' ? 'track' : +v); });
+// fim natural de uma música: respeita o timer "no fim desta música"
+function autoNext() { if (sleepTrack) return sleepNow(); go(1); }
 
 // ---------- Frase do momento ----------
 const FRASES = {
